@@ -2,5 +2,6 @@ node_modules/
 .next/
 data/
 .env.local
+# Ignore PDFs everywhere except the committed sample scenarios
 *.pdf
-
+!public/samples/*.pdf
