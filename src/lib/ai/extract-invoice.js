@@ -1,7 +1,7 @@
 // Multimodal PDF → strict JSON schema extraction with Zod validation
 import { z } from "zod";
 import { getAIClient, getModelName } from "./client";
-import type { ExtractedInvoice } from "@/types/invoice";
+
 import { Type } from "@google/genai";
 
 // ─── Zod Schema for AI output validation ────────────────────────────────────
@@ -82,8 +82,8 @@ Rules:
 - extractionNotes: briefly describe any quality issues, missing fields, or ambiguities`;
 
 export async function extractInvoiceFromPDF(
-  pdfBase64: string
-): Promise<ExtractedInvoice> {
+  pdfBase64
+) {
   const client = getAIClient();
   const model = getModelName();
 
@@ -114,7 +114,7 @@ export async function extractInvoiceFromPDF(
   });
 
   const rawText = response.text ?? "";
-  let parsed: unknown;
+  let parsed;
   try {
     parsed = JSON.parse(rawText);
   } catch {

@@ -3,11 +3,7 @@
 import { X, Shield, Cpu, Database } from "lucide-react";
 import { AP_RULES } from "@/config/rules";
 
-interface PolicyModalProps {
-  onClose: () => void;
-}
-
-export default function PolicyModal({ onClose }: PolicyModalProps) {
+export default function PolicyModal({ onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />

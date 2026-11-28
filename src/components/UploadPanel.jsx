@@ -2,20 +2,8 @@
 
 import { useState, useCallback, useRef } from "react";
 import { Upload, FileText, AlertCircle, Loader2, X, ChevronRight } from "lucide-react";
-import type { StreamEvent, RunRecord } from "@/types/invoice";
 
-interface SampleScenario {
-  id: string;
-  num: string;
-  title: string;
-  description: string;
-  detail: string;
-  expectedResult: "AUTO_APPROVED" | "NEEDS_REVIEW" | "REJECTED";
-  resultLabel: string;
-  resultCls: string;
-}
-
-const SAMPLES: SampleScenario[] = [
+const SAMPLES = [
   {
     id: "01-happy-path-acme-cloud",
     num: "01",
@@ -68,29 +56,23 @@ const SAMPLES: SampleScenario[] = [
   },
 ];
 
-interface UploadPanelProps {
-  onEventsUpdate: (events: StreamEvent[], finalRun?: RunRecord) => void;
-  onProcessingChange: (processing: boolean) => void;
-  onReset: () => void;
-}
-
-export default function UploadPanel({ onEventsUpdate, onProcessingChange, onReset }: UploadPanelProps) {
+export default function UploadPanel({ onEventsUpdate, onProcessingChange, onReset }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [fileName, setFileName] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState(null);
+  const [error, setError] = useState(null);
+  const fileInputRef = useRef(null);
 
   const startProcessing = useCallback(
-    async (formData: FormData, name: string) => {
+    async (formData, name) => {
       setIsProcessing(true);
       setFileName(name);
       setError(null);
       onProcessingChange(true);
       onReset();
 
-      const events: StreamEvent[] = [];
-      let finalRun: RunRecord | undefined;
+      const events = [];
+      let finalRun;
 
       try {
         const response = await fetch("/api/process-invoice", { method: "POST", body: formData });
@@ -110,10 +92,10 @@ export default function UploadPanel({ onEventsUpdate, onProcessingChange, onRese
             const line = part.trim();
             if (!line.startsWith("data: ")) continue;
             try {
-              const event = JSON.parse(line.slice(6)) as StreamEvent;
+              const event = JSON.parse(line.slice(6)) ;
               events.push(event);
               if (event.type === "pipeline_complete" && event.data) {
-                const data = event.data as { run?: RunRecord };
+                const data = event.data ;
                 if (data.run) finalRun = data.run;
               }
               onEventsUpdate([...events], finalRun);
@@ -131,7 +113,7 @@ export default function UploadPanel({ onEventsUpdate, onProcessingChange, onRese
   );
 
   const handleFile = useCallback(
-    (file: File) => {
+    (file) => {
       if (!file.name.endsWith(".pdf")) { setError("Please upload a PDF file"); return; }
       if (file.size > 20 * 1024 * 1024) { setError("File must be under 20 MB"); return; }
       const fd = new FormData();

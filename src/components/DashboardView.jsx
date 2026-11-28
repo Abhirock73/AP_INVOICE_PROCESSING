@@ -5,15 +5,10 @@ import {
   CheckCircle, Clock, XCircle, AlertTriangle, TrendingUp,
   DollarSign, ChevronRight, X, RefreshCw
 } from "lucide-react";
-import type { RunRecord, DecisionStatus, RunsResponse, KPISummary } from "@/types/invoice";
+
 import DecisionResultView from "./DecisionResultView";
 
-interface DashboardViewProps {
-  initialAuditRunId?: string | null;
-  onAuditRunConsumed?: () => void;
-}
-
-const STATUS_CFG: Record<DecisionStatus, { label: string; pill: string; dot: string }> = {
+const STATUS_CFG = {
   AUTO_APPROVED: {
     label: "Approved",
     pill: "text-emerald-700 bg-emerald-50 border border-emerald-200",
@@ -33,10 +28,9 @@ const STATUS_CFG: Record<DecisionStatus, { label: string; pill: string; dot: str
 
 function KPICard({
   label, value, sub, icon, iconBg, border,
-}: {
-  label: string; value: string | number; sub?: string;
-  icon: React.ReactNode; iconBg: string; border: string;
-}) {
+}
+
+) {
   return (
     <div className={`bg-white rounded-xl border p-4 shadow-[0_1px_3px_rgba(15,23,42,0.06)] ${border}`}>
       <div className="flex items-start justify-between">
@@ -51,17 +45,17 @@ function KPICard({
   );
 }
 
-export default function DashboardView({ initialAuditRunId, onAuditRunConsumed }: DashboardViewProps) {
-  const [data, setData] = useState<RunsResponse | null>(null);
+export default function DashboardView({ initialAuditRunId, onAuditRunConsumed }) {
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState<DecisionStatus | "ALL">("ALL");
-  const [selectedRun, setSelectedRun] = useState<RunRecord | null>(null);
+  const [filterStatus, setFilterStatus] = useState("ALL");
+  const [selectedRun, setSelectedRun] = useState(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/runs");
-      const json = await res.json() as RunsResponse;
+      const json = await res.json() ;
       setData(json);
       if (initialAuditRunId) {
         const run = json.runs.find((r) => r.id === initialAuditRunId);
@@ -85,7 +79,7 @@ export default function DashboardView({ initialAuditRunId, onAuditRunConsumed }:
   }
   if (!data) return null;
 
-  const kpi: KPISummary = data.kpi;
+  const kpi = data.kpi;
   const filteredRuns = data.runs.filter((r) => filterStatus === "ALL" || r.finalStatus === filterStatus);
 
   return (
@@ -143,7 +137,7 @@ export default function DashboardView({ initialAuditRunId, onAuditRunConsumed }:
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
           <h2 className="text-sm font-semibold text-slate-900">Run History</h2>
           <div className="flex items-center gap-1.5">
-            {(["ALL", "AUTO_APPROVED", "NEEDS_REVIEW", "REJECTED"] as const).map((s) => (
+            {(["ALL", "AUTO_APPROVED", "NEEDS_REVIEW", "REJECTED"] ).map((s) => (
               <button
                 key={s}
                 onClick={() => setFilterStatus(s)}

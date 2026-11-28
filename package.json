@@ -7,10 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "generate-samples": "tsx scripts/generate-samples.ts"
+    "generate-samples": "node scripts/generate-samples.js"
   },
   "dependencies": {
     "next": "^15.0.0",
@@ -23,18 +22,12 @@
     "sharp": "^0.33.5"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "typescript": "^5.6.0",
     "tailwindcss": "^3.4.0",
     "postcss": "^8.4.0",
     "autoprefixer": "^10.4.0",
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.0.0",
     "vitest": "^2.0.0",
-    "@vitejs/plugin-react": "^4.3.0",
-    "tsx": "^4.19.0"
+    "@vitejs/plugin-react": "^4.3.0"
   }
 }
-

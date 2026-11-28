@@ -1,13 +1,13 @@
 // Recomputes sum(lineItems) + tax == total; detects hidden fees and rounding errors
-import type { ExtractedInvoice, MathVerificationResult, CheckResult } from "@/types/invoice";
+
 import { AP_RULES } from "@/config/rules";
 
-function round2(n: number): number {
+function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
-export function verifyMath(invoice: ExtractedInvoice): MathVerificationResult {
-  const checks: CheckResult[] = [];
+export function verifyMath(invoice) {
+  const checks = [];
 
   // ── 1. Recompute subtotal from line items ────────────────────────────────
   const computedSubtotal = round2(

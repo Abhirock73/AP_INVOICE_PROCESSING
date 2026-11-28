@@ -1,10 +1,9 @@
 // Upgraded: always produces email draft for NEEDS_REVIEW or REJECTED
 import { Type } from "@google/genai";
 import { getAIClient, getModelName } from "./client";
-import type { DecisionEngineResult, ExtractedInvoice, AISummary } from "@/types/invoice";
 
-function buildCheckSummary(result: DecisionEngineResult): string {
-  const lines: string[] = [];
+function buildCheckSummary(result) {
+  const lines = [];
   lines.push(`FINAL STATUS: ${result.status}`);
   lines.push(`RISK SCORE: ${result.riskScore}/100`);
   lines.push("");
@@ -50,9 +49,9 @@ Rules:
 - Return valid JSON with keys: executiveSummary, recommendedAction, rejectionEmailDraft`;
 
 export async function summarizeDecision(
-  invoice: ExtractedInvoice,
-  result: DecisionEngineResult
-): Promise<AISummary> {
+  invoice,
+  result
+) {
   const client = getAIClient();
   const model = getModelName();
 
@@ -82,9 +81,9 @@ export async function summarizeDecision(
   });
 
   const rawText = response.text ?? "";
-  let parsed: AISummary;
+  let parsed;
   try {
-    parsed = JSON.parse(rawText) as AISummary;
+    parsed = JSON.parse(rawText) ;
   } catch {
     // Graceful fallback
     const fallbackEmail = needsEmailDraft

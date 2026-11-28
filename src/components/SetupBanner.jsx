@@ -3,17 +3,15 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, X, CreditCard } from "lucide-react";
 
-type BannerType = "missing_key" | "billing_error" | null;
-
 export default function SetupBanner() {
-  const [bannerType, setBannerType] = useState<BannerType>(null);
+  const [bannerType, setBannerType] = useState(null);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     // Check if the API key is missing
     fetch("/api/check-setup")
       .then((r) => r.json())
-      .then((data: { apiKeyMissing?: boolean }) => {
+      .then((data) => {
         if (data.apiKeyMissing) setBannerType("missing_key");
       })
       .catch(() => {}); // silent

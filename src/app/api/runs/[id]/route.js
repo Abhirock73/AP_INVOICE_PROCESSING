@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getRunById, applyHumanOverride } from "@/lib/storage/repository";
 import { z } from "zod";
 
 export const runtime = "nodejs";
 
 export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  _req,
+  { params }
 ) {
   const { id } = await params;
   try {
@@ -31,8 +31,8 @@ const OverrideSchema = z.object({
 });
 
 export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  req,
+  { params }
 ) {
   const { id } = await params;
   try {

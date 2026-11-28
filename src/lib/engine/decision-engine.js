@@ -1,21 +1,13 @@
 // Upgraded decision engine with PO variance rules and new confidence thresholds
-import type {
-  ExtractedInvoice,
-  DecisionEngineResult,
-  DecisionStatus,
-  CheckResult,
-  MathVerificationResult,
-  DuplicateCheckResult,
-  POMatchResult,
-} from "@/types/invoice";
+
 import { AP_RULES } from "@/config/rules";
 
 function computeRiskScore(
-  invoice: ExtractedInvoice,
-  math: MathVerificationResult,
-  duplicate: DuplicateCheckResult,
-  po: POMatchResult
-): number {
+  invoice,
+  math,
+  duplicate,
+  po
+) {
   let score = 0;
   const W = AP_RULES.RISK_WEIGHTS;
 
@@ -35,12 +27,12 @@ function computeRiskScore(
 }
 
 function computeStatus(
-  invoice: ExtractedInvoice,
-  math: MathVerificationResult,
-  duplicate: DuplicateCheckResult,
-  po: POMatchResult,
-  riskScore: number
-): DecisionStatus {
+  invoice,
+  math,
+  duplicate,
+  po,
+  riskScore
+) {
   // ── Hard REJECTED conditions ─────────────────────────────────────────────
   if (!math.passed) return "REJECTED";
   if (duplicate.exactMatch || duplicate.fileHashMatch) return "REJECTED";
@@ -69,16 +61,16 @@ function computeStatus(
 }
 
 export function runDecisionEngine(
-  invoice: ExtractedInvoice,
-  math: MathVerificationResult,
-  duplicate: DuplicateCheckResult,
-  po: POMatchResult
-): DecisionEngineResult {
+  invoice,
+  math,
+  duplicate,
+  po
+) {
   const riskScore = computeRiskScore(invoice, math, duplicate, po);
   const status = computeStatus(invoice, math, duplicate, po, riskScore);
 
   // Aggregate all checks
-  const allChecks: CheckResult[] = [
+  const allChecks = [
     ...math.checks,
     ...duplicate.checks,
     ...po.checks,

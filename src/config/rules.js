@@ -51,7 +51,6 @@ export const AP_RULES = {
     "Duplicate Check",
     "PO Matching",
     "Decision Engine",
-  ] as const,
-} as const;
+  ] ,
+} ;
 
-export type StageName = (typeof AP_RULES.STAGES)[number];

@@ -4,12 +4,12 @@ import { verifyMath } from "@/lib/engine/math-verifier";
 import { checkDuplicates } from "@/lib/engine/duplicate-checker";
 import { matchPO } from "@/lib/engine/po-matcher";
 import { runDecisionEngine } from "@/lib/engine/decision-engine";
-import type { ExtractedInvoice, RunRecord, PurchaseOrder } from "@/types/invoice";
+
 import { SEED_VENDORS, SEED_PURCHASE_ORDERS, SEED_RUNS } from "@/config/seed-data";
 import { AP_RULES } from "@/config/rules";
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
-function makeInvoice(overrides: Partial<ExtractedInvoice> = {}): ExtractedInvoice {
+function makeInvoice(overrides = {}) {
   return {
     invoiceNumber: "INV-TEST-001",
     invoiceDate: "2026-11-25",
@@ -33,7 +33,7 @@ function makeInvoice(overrides: Partial<ExtractedInvoice> = {}): ExtractedInvoic
   };
 }
 
-function makeRun(overrides: Partial<RunRecord> = {}): RunRecord {
+function makeRun(overrides = {}) {
   const inv = makeInvoice();
   return {
     id: "run-fixture-001",
@@ -216,7 +216,7 @@ describe("PO Matcher", () => {
     // PO-2026-1004 billedAmount == 1890, totalAmount == 8000 (from seed)
     // Let's force a FULLY_BILLED scenario by using the closed state
     const closedPO = SEED_PURCHASE_ORDERS.map((p) =>
-      p.poNumber === "PO-2026-1001" ? { ...p, status: "FULLY_BILLED" as const, billedAmount: 10000 } : p
+      p.poNumber === "PO-2026-1001" ? { ...p, status: "FULLY_BILLED" , billedAmount: 10000 } : p
     );
     const inv = makeInvoice({ poNumber: "PO-2026-1001", totalAmount: 100 });
     const result = matchPO(inv, closedPO, SEED_VENDORS);
@@ -255,7 +255,7 @@ describe("PO Matcher", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("Decision Engine — 5 scenarios", () => {
-  function runAll(inv: ExtractedInvoice, runs: RunRecord[] = []) {
+  function runAll(inv, runs = []) {
     const math = verifyMath(inv);
     const dup = checkDuplicates(inv, "unique-hash-" + inv.invoiceNumber, runs);
     const po = matchPO(inv, SEED_PURCHASE_ORDERS, SEED_VENDORS);
@@ -366,7 +366,7 @@ describe("Decision Engine — 5 scenarios", () => {
   });
 
   it("invoice over auto-approve cap triggers NEEDS_REVIEW", () => {
-    const bigPO: PurchaseOrder = {
+    const bigPO = {
       id: "po-big-cap",
       poNumber: "PO-BIG-CAP",
       vendorId: "v-001",

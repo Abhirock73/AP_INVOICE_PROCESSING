@@ -1,18 +1,12 @@
 // Upgraded PO matcher with variance % computation and improved fuzzy threshold
-import type {
-  ExtractedInvoice,
-  POMatchResult,
-  PurchaseOrder,
-  Vendor,
-  CheckResult,
-} from "@/types/invoice";
+
 import { AP_RULES } from "@/config/rules";
 
 // ─── Levenshtein distance ────────────────────────────────────────────────────
-function levenshtein(a: string, b: string): number {
+function levenshtein(a, b) {
   const m = a.length;
   const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, (_, i) =>
+  const dp = Array.from({ length: m + 1 }, (_, i) =>
     Array.from({ length: n + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
   );
   for (let i = 1; i <= m; i++) {
@@ -26,19 +20,19 @@ function levenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
-function similarity(a: string, b: string): number {
+function similarity(a, b) {
   const maxLen = Math.max(a.length, b.length);
   if (maxLen === 0) return 1;
   return 1 - levenshtein(a.toLowerCase(), b.toLowerCase()) / maxLen;
 }
 
 export function matchPO(
-  invoice: ExtractedInvoice,
-  purchaseOrders: PurchaseOrder[],
-  vendors: Vendor[]
-): POMatchResult {
-  const checks: CheckResult[] = [];
-  const fuzzySuggestions: string[] = [];
+  invoice,
+  purchaseOrders,
+  vendors
+) {
+  const checks = [];
+  const fuzzySuggestions = [];
 
   // ── 1. Vendor approval check ───────────────────────────────────────────────
   const vendor = vendors.find(
@@ -194,8 +188,8 @@ export function matchPO(
       passed: false,
       severity: isHardReject ? "CRITICAL" : "WARNING",
       message: isHardReject
-        ? `Invoice $${invoice.totalAmount.toFixed(2)} exceeds remaining PO balance $${remainingBalance.toFixed(2)} by $${exceedAmount!.toFixed(2)} (+${variancePercent.toFixed(1)}%) — HARD REJECT threshold exceeded`
-        : `Invoice $${invoice.totalAmount.toFixed(2)} exceeds remaining PO balance $${remainingBalance.toFixed(2)} by $${exceedAmount!.toFixed(2)} (+${variancePercent.toFixed(1)}%) — within review band`,
+        ? `Invoice $${invoice.totalAmount.toFixed(2)} exceeds remaining PO balance $${remainingBalance.toFixed(2)} by $${exceedAmount.toFixed(2)} (+${variancePercent.toFixed(1)}%) — HARD REJECT threshold exceeded`
+        : `Invoice $${invoice.totalAmount.toFixed(2)} exceeds remaining PO balance $${remainingBalance.toFixed(2)} by $${exceedAmount.toFixed(2)} (+${variancePercent.toFixed(1)}%) — within review band`,
       details: {
         invoiceAmount: invoice.totalAmount,
         remainingBalance,

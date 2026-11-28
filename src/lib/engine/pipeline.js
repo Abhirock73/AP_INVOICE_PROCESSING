@@ -1,6 +1,5 @@
 // Orchestrates all 5 stages sequentially and yields typed SSE events with timing
-import type { ExtractedInvoice, StreamEvent, RunRecord, DecisionEngineResult, AISummary } from "@/types/invoice";
-import type { PurchaseOrder, Vendor } from "@/types/invoice";
+
 import { extractInvoiceFromPDF } from "@/lib/ai/extract-invoice";
 import { summarizeDecision } from "@/lib/ai/summarize-decision";
 import { verifyMath } from "./math-verifier";
@@ -9,30 +8,13 @@ import { matchPO } from "./po-matcher";
 import { runDecisionEngine } from "./decision-engine";
 import { AP_RULES } from "@/config/rules";
 
-export interface PipelineInput {
-  pdfBuffer: Buffer;
-  fileName: string;
-  existingRuns: RunRecord[];
-  purchaseOrders: PurchaseOrder[];
-  vendors: Vendor[];
-}
-
-export interface PipelineOutput {
-  runId: string;
-  extracted: ExtractedInvoice;
-  decisionResult: DecisionEngineResult;
-  aiSummary: AISummary;
-  stageTiming: Record<string, number>;
-  fileHash: string;
-}
-
 function makeEvent(
-  stage: number,
-  status: StreamEvent["status"],
-  durationMs?: number,
-  data?: unknown,
-  error?: string
-): StreamEvent {
+  stage,
+  status,
+  durationMs,
+  data,
+  error
+) {
   return {
     type:
       status === "done"
@@ -52,16 +34,16 @@ function makeEvent(
 }
 
 export async function* runPipeline(
-  input: PipelineInput
-): AsyncGenerator<StreamEvent, PipelineOutput, unknown> {
-  const stageTiming: Record<string, number> = {};
+  input
+) {
+  const stageTiming = {};
   const pdfBase64 = input.pdfBuffer.toString("base64");
   const fileHash = computeFileHash(input.pdfBuffer);
 
   // ── Stage 1: AI Extraction ────────────────────────────────────────────────
   yield makeEvent(1, "running");
   const t1Start = Date.now();
-  let extracted: ExtractedInvoice;
+  let extracted;
   try {
     extracted = await extractInvoiceFromPDF(pdfBase64);
     stageTiming[AP_RULES.STAGES[0]] = Date.now() - t1Start;
@@ -128,7 +110,7 @@ export async function* runPipeline(
   const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   // Final pipeline_complete event
-  const output: PipelineOutput = {
+  const output = {
     runId,
     extracted,
     decisionResult,

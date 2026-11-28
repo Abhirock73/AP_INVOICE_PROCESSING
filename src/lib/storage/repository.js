@@ -2,49 +2,43 @@
 // Every fs operation falls back to an in-memory store so storage can NEVER throw a 500.
 import { promises as fs } from "fs";
 import path from "path";
-import type { RunRecord, PurchaseOrder, Vendor } from "@/types/invoice";
+
 import { SEED_VENDORS, SEED_PURCHASE_ORDERS, SEED_RUNS } from "@/config/seed-data";
 
-interface StoreData {
-  vendors: Vendor[];
-  purchaseOrders: PurchaseOrder[];
-  runs: RunRecord[];
-}
-
 // ── In-memory fallback (used when fs is unavailable) ─────────────────────────
-let _memStore: StoreData | null = null;
+let _memStore = null;
 
-function getMemStore(): StoreData {
+function getMemStore() {
   if (!_memStore) _memStore = buildInitialStore();
   return _memStore;
 }
 
-function setMemStore(data: StoreData): void {
+function setMemStore(data) {
   _memStore = data;
 }
 
 // ── Storage path ──────────────────────────────────────────────────────────────
 const IS_PRODUCTION = Boolean(process.env.VERCEL || process.env.NODE_ENV === "production");
 
-function getStorePath(): string {
+function getStorePath() {
   if (IS_PRODUCTION) return "/tmp/invoiceflow-store.json";
   return path.join(process.cwd(), "data", "store.json");
 }
 
-function buildInitialStore(): StoreData {
+function buildInitialStore() {
   return {
-    vendors: JSON.parse(JSON.stringify(SEED_VENDORS)) as Vendor[],
-    purchaseOrders: JSON.parse(JSON.stringify(SEED_PURCHASE_ORDERS)) as PurchaseOrder[],
-    runs: JSON.parse(JSON.stringify(SEED_RUNS)) as RunRecord[],
+    vendors: JSON.parse(JSON.stringify(SEED_VENDORS)) ,
+    purchaseOrders: JSON.parse(JSON.stringify(SEED_PURCHASE_ORDERS)) ,
+    runs: JSON.parse(JSON.stringify(SEED_RUNS)) ,
   };
 }
 
 // ── fs helpers with graceful fallback ────────────────────────────────────────
-async function readStore(): Promise<StoreData> {
+async function readStore() {
   const storePath = getStorePath();
   try {
     const raw = await fs.readFile(storePath, "utf-8");
-    const parsed = JSON.parse(raw) as StoreData;
+    const parsed = JSON.parse(raw) ;
     setMemStore(parsed);
     return parsed;
   } catch {
@@ -55,7 +49,7 @@ async function readStore(): Promise<StoreData> {
   }
 }
 
-async function writeStore(data: StoreData): Promise<void> {
+async function writeStore(data) {
   // Always keep in-memory copy current
   setMemStore(data);
 
@@ -72,7 +66,7 @@ async function writeStore(data: StoreData): Promise<void> {
 }
 
 // ── Live PO balance update ────────────────────────────────────────────────────
-function applyPOBilling(store: StoreData, poNumber: string, invoiceAmount: number): void {
+function applyPOBilling(store, poNumber, invoiceAmount) {
   const po = store.purchaseOrders.find((p) => p.poNumber === poNumber);
   if (!po) return;
   po.billedAmount = Math.min(po.billedAmount + invoiceAmount, po.totalAmount);
@@ -81,19 +75,19 @@ function applyPOBilling(store: StoreData, poNumber: string, invoiceAmount: numbe
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-export async function getAllRuns(): Promise<RunRecord[]> {
+export async function getAllRuns() {
   const store = await readStore();
   return store.runs.sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
 }
 
-export async function getRunById(id: string): Promise<RunRecord | undefined> {
+export async function getRunById(id) {
   const store = await readStore();
   return store.runs.find((r) => r.id === id);
 }
 
-export async function saveRun(run: RunRecord): Promise<void> {
+export async function saveRun(run) {
   const store = await readStore();
   store.runs = store.runs.filter((r) => r.id !== run.id);
   store.runs.unshift(run);
@@ -107,9 +101,9 @@ export async function saveRun(run: RunRecord): Promise<void> {
 }
 
 export async function applyHumanOverride(
-  runId: string,
-  override: NonNullable<RunRecord["humanOverride"]>
-): Promise<RunRecord> {
+  runId,
+  override
+) {
   const store = await readStore();
   const run = store.runs.find((r) => r.id === runId);
   if (!run) throw new Error(`Run ${runId} not found`);
@@ -133,16 +127,16 @@ export async function applyHumanOverride(
   return run;
 }
 
-export async function getAllVendors(): Promise<Vendor[]> {
+export async function getAllVendors() {
   const store = await readStore();
   return store.vendors;
 }
 
-export async function getAllPOs(): Promise<PurchaseOrder[]> {
+export async function getAllPOs() {
   const store = await readStore();
   return store.purchaseOrders;
 }
 
-export async function resetDemoData(): Promise<void> {
+export async function resetDemoData() {
   await writeStore(buildInitialStore());
 }

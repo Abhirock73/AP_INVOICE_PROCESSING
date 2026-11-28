@@ -1,39 +1,14 @@
 // Upgraded: 5 high-signal scenarios with scanned PDF for scenario 5
-// Run with: npx tsx scripts/generate-samples.ts
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
-import { promises as fs } from "fs";
-import path from "path";
-import sharp from "sharp";
+// Run with: npm run generate-samples  (or: node scripts/generate-samples.js)
+const { PDFDocument, rgb, StandardFonts } = require("pdf-lib");
+const fs = require("fs").promises;
+const path = require("path");
+const sharp = require("sharp");
 
 const OUTPUT_DIR = path.join(process.cwd(), "public", "samples");
 
-interface LineItem {
-  description: string;
-  qty: number;
-  unitPrice: number;
-  total: number;
-}
-
-interface InvoiceData {
-  id: string;
-  invoiceNumber: string;
-  invoiceDate: string;
-  dueDate: string;
-  vendorName: string;
-  vendorAddress: string;
-  vendorTaxId: string;
-  billToCompany: string;
-  poNumber: string;
-  lineItems: LineItem[];
-  subtotal: number;
-  tax: number;
-  total: number;
-  paymentTerms: string;
-  notes?: string;
-}
-
 // ─── Build a clean text-layer PDF ─────────────────────────────────────────────
-async function buildTextPDF(data: InvoiceData): Promise<Uint8Array> {
+async function buildTextPDF(data) {
   const doc = await PDFDocument.create();
   const page = doc.addPage([612, 792]);
   const { width, height } = page.getSize();
@@ -42,10 +17,10 @@ async function buildTextPDF(data: InvoiceData): Promise<Uint8Array> {
   const M = 50;
   let y = height - M;
 
-  const dt = (text: string, x: number, yp: number, sz = 10, isBold = false, col = rgb(0.1, 0.1, 0.1)) => {
+  const dt = (text, x, yp, sz = 10, isBold = false, col = rgb(0.1, 0.1, 0.1)) => {
     page.drawText(text, { x, y: yp, size: sz, font: isBold ? bold : reg, color: col });
   };
-  const line = (yp: number, x1 = M, x2 = width - M) =>
+  const line = (yp, x1 = M, x2 = width - M) =>
     page.drawLine({ start: { x: x1, y: yp }, end: { x: x2, y: yp }, thickness: 0.5, color: rgb(0.75, 0.75, 0.75) });
 
   // Header bar
@@ -113,7 +88,7 @@ async function buildTextPDF(data: InvoiceData): Promise<Uint8Array> {
 }
 
 // ─── Build a raster-only "scanned" PDF ───────────────────────────────────────
-async function buildScannedPDF(data: InvoiceData): Promise<Uint8Array> {
+async function buildScannedPDF(data) {
   // 1. Build an SVG representing the invoice
   const svgWidth = 816;  // ~8.5in @ 96dpi
   const svgHeight = 1056; // ~11in @ 96dpi
@@ -220,7 +195,7 @@ async function buildScannedPDF(data: InvoiceData): Promise<Uint8Array> {
 // 5 upgraded scenarios
 // ═══════════════════════════════════════════════════════════════════════════
 
-const SAMPLES: InvoiceData[] = [
+const SAMPLES = [
   // 1. Happy Path — Acme Cloud Systems, exact PO match, $4,250.00
   {
     id: "01-happy-path-acme-cloud",

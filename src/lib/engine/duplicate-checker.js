@@ -1,37 +1,37 @@
 // Detects exact invoice # matches AND soft duplicates (vendor + amount + date)
 import { createHash } from "crypto";
-import type { ExtractedInvoice, DuplicateCheckResult, CheckResult, RunRecord } from "@/types/invoice";
+
 import { AP_RULES } from "@/config/rules";
 
-export function computeFileHash(buffer: Buffer): string {
+export function computeFileHash(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-function daysBetween(dateA: string, dateB: string): number {
+function daysBetween(dateA, dateB) {
   const a = new Date(dateA).getTime();
   const b = new Date(dateB).getTime();
   return Math.abs((a - b) / (1000 * 60 * 60 * 24));
 }
 
-function amountWithinTolerance(a: number, b: number): boolean {
+function amountWithinTolerance(a, b) {
   if (a === 0 && b === 0) return true;
   const pct = (Math.abs(a - b) / Math.max(a, b)) * 100;
   return pct <= AP_RULES.SOFT_DUPLICATE_AMOUNT_TOLERANCE_PERCENT;
 }
 
 export function checkDuplicates(
-  invoice: ExtractedInvoice,
-  fileHash: string,
-  existingRuns: RunRecord[]
-): DuplicateCheckResult {
-  const checks: CheckResult[] = [];
+  invoice,
+  fileHash,
+  existingRuns
+) {
+  const checks = [];
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - AP_RULES.DUPLICATE_WINDOW_DAYS);
 
   let exactMatch = false;
   let softMatch = false;
   let fileHashMatch = false;
-  let matchedRunId: string | undefined;
+  let matchedRunId;
 
   for (const run of existingRuns) {
     // Only check within the duplicate window

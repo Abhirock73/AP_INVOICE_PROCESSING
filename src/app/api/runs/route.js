@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getAllRuns } from "@/lib/storage/repository";
-import type { KPISummary, RunsResponse } from "@/types/invoice";
 
 export const runtime = "nodejs";
 
@@ -8,7 +7,7 @@ export async function GET() {
   try {
     const runs = await getAllRuns();
 
-    const kpi: KPISummary = {
+    const kpi = {
       total: runs.length,
       autoApproved: runs.filter((r) => r.finalStatus === "AUTO_APPROVED").length,
       needsReview: runs.filter((r) => r.finalStatus === "NEEDS_REVIEW").length,
@@ -25,7 +24,7 @@ export async function GET() {
       ),
     };
 
-    const response: RunsResponse = { runs, kpi };
+    const response = { runs, kpi };
     return NextResponse.json(response);
   } catch (err) {
     return NextResponse.json(

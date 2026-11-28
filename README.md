@@ -3,7 +3,7 @@
 > From messy digital or scanned vendor PDF invoices to auditable, reasoned AP decisions (`AUTO_APPROVED` / `NEEDS_REVIEW` / `REJECTED`) in real time — with every dollar of math verified deterministically and every exception routed to a human reviewer.
 
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue?logo=typescript)
+![JavaScript](https://img.shields.io/badge/JavaScript-ES2022-yellow?logo=javascript)
 ![Gemini SDK](https://img.shields.io/badge/@google%2Fgenai-0.14-orange?logo=google)
 ![Vitest](https://img.shields.io/badge/Vitest-2.0-green?logo=vitest)
 ![Vercel](https://img.shields.io/badge/Vercel-Live-black?logo=vercel)
@@ -68,7 +68,7 @@ flowchart TD
 
 ## Business Rules & Policy Thresholds
 
-All constants live in [`src/config/rules.ts`](src/config/rules.ts) — single source of truth for engine, tests, and UI.
+All constants live in [`src/config/rules.js`](src/config/rules.js) — single source of truth for engine, tests, and UI.
 
 | Rule | Value | Triggered Action |
 |---|---|---|
@@ -150,7 +150,7 @@ All constants live in [`src/config/rules.ts`](src/config/rules.ts) — single so
 | Layer | Technology | Version |
 |---|---|---|
 | Framework | Next.js (App Router) | ^15.0.0 |
-| Language | TypeScript | ^5.6.0 |
+| Language | JavaScript (ES modules, JSX) | — |
 | AI SDK | `@google/genai` | ^0.14.0 |
 | Schema validation | Zod | ^3.23.8 |
 | PDF generation (samples) | `pdf-lib` | ^1.17.1 |
@@ -158,7 +158,7 @@ All constants live in [`src/config/rules.ts`](src/config/rules.ts) — single so
 | UI icons | `lucide-react` | ^0.469.0 |
 | Styling | Tailwind CSS | ^3.4.0 |
 | Testing | Vitest | ^2.0.0 |
-| Script runner | tsx | ^4.19.0 |
+| Script runner | node | built-in |
 | Runtime | React 19 / Node.js | ^19.0.0 |
 
 ### API Routes
@@ -178,8 +178,8 @@ All constants live in [`src/config/rules.ts`](src/config/rules.ts) — single so
 invoiceflow-ap/
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx                  # Main shell — 3-tab layout, SSE state
-│   │   ├── layout.tsx                # Force light mode, metadata
+│   │   ├── page.jsx                  # Main shell — 3-tab layout, SSE state
+│   │   ├── layout.jsx                # Force light mode, metadata
 │   │   ├── globals.css               # Tailwind base + light-mode lock
 │   │   └── api/
 │   │       ├── process-invoice/      # SSE pipeline endpoint
@@ -189,36 +189,34 @@ invoiceflow-ap/
 │   │       ├── reset/                # Demo reset POST
 │   │       └── check-setup/          # API key probe GET
 │   ├── components/
-│   │   ├── Header.tsx                # Sticky glass nav + tab switcher
-│   │   ├── UploadPanel.tsx           # Dropzone + 5 sample scenario cards
-│   │   ├── LiveRunStepper.tsx        # Real-time SSE stage trace
-│   │   ├── DecisionResultView.tsx    # Verdict banner + audit checklist + overrides
-│   │   ├── DashboardView.tsx         # KPI cards + run history table + audit drawer
-│   │   ├── POLedgerView.tsx          # Live PO budget/billed/remaining table
-│   │   ├── PolicyModal.tsx           # AP_RULES thresholds modal
-│   │   └── SetupBanner.tsx           # Missing API key / billing warning
+│   │   ├── Header.jsx                # Sticky glass nav + tab switcher
+│   │   ├── UploadPanel.jsx           # Dropzone + 5 sample scenario cards
+│   │   ├── LiveRunStepper.jsx        # Real-time SSE stage trace
+│   │   ├── DecisionResultView.jsx    # Verdict banner + audit checklist + overrides
+│   │   ├── DashboardView.jsx         # KPI cards + run history table + audit drawer
+│   │   ├── POLedgerView.jsx          # Live PO budget/billed/remaining table
+│   │   ├── PolicyModal.jsx           # AP_RULES thresholds modal
+│   │   └── SetupBanner.jsx           # Missing API key / billing warning
 │   ├── lib/
 │   │   ├── ai/
-│   │   │   ├── client.ts             # @google/genai singleton, reads GEMINI_API_KEY
-│   │   │   ├── extract-invoice.ts    # Multimodal PDF → ExtractedInvoice (Zod-validated)
-│   │   │   └── summarize-decision.ts # Executive summary + vendor email draft
+│   │   │   ├── client.js             # @google/genai singleton, reads GEMINI_API_KEY
+│   │   │   ├── extract-invoice.js    # Multimodal PDF → ExtractedInvoice (Zod-validated)
+│   │   │   └── summarize-decision.js # Executive summary + vendor email draft
 │   │   ├── engine/
-│   │   │   ├── pipeline.ts           # AsyncGenerator — 5 SSE stages with timing
-│   │   │   ├── math-verifier.ts      # Line-item arithmetic + hidden fee detection
-│   │   │   ├── duplicate-checker.ts  # SHA-256 + exact + soft duplicate detection
-│   │   │   ├── po-matcher.ts         # Exact + Levenshtein fuzzy PO matching
-│   │   │   └── decision-engine.ts    # Risk scoring + final routing status
+│   │   │   ├── pipeline.js           # AsyncGenerator — 5 SSE stages with timing
+│   │   │   ├── math-verifier.js      # Line-item arithmetic + hidden fee detection
+│   │   │   ├── duplicate-checker.js  # SHA-256 + exact + soft duplicate detection
+│   │   │   ├── po-matcher.js         # Exact + Levenshtein fuzzy PO matching
+│   │   │   └── decision-engine.js    # Risk scoring + final routing status
 │   │   └── storage/
-│   │       └── repository.ts         # In-process JSON store + PO billedAmount updates
-│   ├── config/
-│   │   ├── rules.ts                  # AP_RULES — all policy constants
-│   │   └── seed-data.ts              # SEED_VENDORS, SEED_PURCHASE_ORDERS, SEED_RUNS
-│   └── types/
-│       └── invoice.ts                # All shared TypeScript types
+│   │       └── repository.js         # In-process JSON store + PO billedAmount updates
+│   └── config/
+│       ├── rules.js                  # AP_RULES — all policy constants
+│       └── seed-data.js              # SEED_VENDORS, SEED_PURCHASE_ORDERS, SEED_RUNS
 ├── tests/
-│   └── decision-engine.test.ts       # 25 Vitest unit tests
+│   └── decision-engine.test.js       # 25 Vitest unit tests
 ├── scripts/
-│   └── generate-samples.ts           # Generates 5 PDFs in public/samples/
+│   └── generate-samples.js           # Generates 5 PDFs in public/samples/
 ├── public/
 │   └── samples/                      # 5 pre-built scenario PDFs
 ├── .env.local                        # GEMINI_API_KEY + GEMINI_MODEL (not committed)
@@ -251,7 +249,7 @@ cp .env.example .env.local
 #   GEMINI_MODEL=gemini-3.5-flash-lite
 
 # 4. Generate sample PDFs
-npx tsx scripts/generate-samples.ts
+node scripts/generate-samples.js
 # → creates public/samples/01-happy-path-acme-cloud.pdf … 05-scanned-missing-po.pdf
 
 # 5. Run unit tests (25 deterministic tests, no API key needed)
@@ -279,7 +277,6 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 ```bash
 npm test          # Run all 25 tests once
 npm run test:watch  # Watch mode
-npm run typecheck   # tsc --noEmit (0 errors)
 ```
 
 **25 tests across 4 suites:**

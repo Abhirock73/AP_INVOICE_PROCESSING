@@ -1,10 +1,10 @@
 // Singleton @google/genai client setup
 import { GoogleGenAI } from "@google/genai";
 
-let _client: GoogleGenAI | null = null;
-let _currentKey: string | null = null;
+let _client = null;
+let _currentKey = null;
 
-export function getAIClient(): GoogleGenAI {
+export function getAIClient() {
   const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
   if (!apiKey || apiKey === "your_gemini_api_key_here") {
     throw new Error(
@@ -19,6 +19,6 @@ export function getAIClient(): GoogleGenAI {
   return _client;
 }
 
-export function getModelName(): string {
+export function getModelName() {
   return (process.env.GEMINI_MODEL ?? "").trim() || "gemini-3.5-flash-lite";
 }

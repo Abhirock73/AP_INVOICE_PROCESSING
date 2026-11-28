@@ -2,16 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { Clock, BookOpen, RefreshCw } from "lucide-react";
-import type { POLedgerEntry } from "@/types/invoice";
 
-const STATUS_COLORS: Record<string, string> = {
+const STATUS_COLORS = {
   OPEN: "bg-emerald-100 text-emerald-700 border-emerald-200",
   PARTIALLY_BILLED: "bg-amber-100 text-amber-700 border-amber-200",
   FULLY_BILLED: "bg-rose-100 text-rose-700 border-rose-200",
   CLOSED: "bg-slate-100 text-slate-600 border-slate-200",
 };
 
-function UtilizationBar({ pct }: { pct: number }) {
+function UtilizationBar({ pct }) {
   const color = pct >= 90 ? "bg-rose-400" : pct >= 70 ? "bg-amber-400" : "bg-emerald-400";
   return (
     <div className="flex items-center gap-2">
@@ -27,13 +26,13 @@ function UtilizationBar({ pct }: { pct: number }) {
 }
 
 export default function POLedgerView() {
-  const [entries, setEntries] = useState<POLedgerEntry[]>([]);
+  const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
 
   function loadEntries() {
     setLoading(true);
     fetch("/api/pos")
-      .then((r) => r.json() as Promise<POLedgerEntry[]>)
+      .then((r) => r.json() )
       .then(setEntries)
       .finally(() => setLoading(false));
   }

@@ -1,13 +1,8 @@
 "use client";
 
 import { Check, X, Loader2, AlertCircle } from "lucide-react";
-import type { StreamEvent, StageStatus } from "@/types/invoice";
-import { AP_RULES } from "@/config/rules";
 
-interface LiveRunStepperProps {
-  events: StreamEvent[];
-  isProcessing: boolean;
-}
+import { AP_RULES } from "@/config/rules";
 
 const STAGE_ICONS = ["🤖", "🧮", "🔁", "📋", "⚖️"];
 const STAGE_DESCRIPTIONS = [
@@ -18,11 +13,9 @@ const STAGE_DESCRIPTIONS = [
   "Risk score + routing decision + AI executive summary",
 ];
 
-function getStageStatus(stageNum: number, events: StreamEvent[]): {
-  status: StageStatus;
-  durationMs?: number;
-  details?: unknown;
-} {
+function getStageStatus(stageNum, events)
+
+ {
   const stageEvents = events.filter((e) => e.stage === stageNum);
   const complete = stageEvents.find((e) => e.type === "stage_complete");
   const error = stageEvents.find((e) => e.type === "stage_error");
@@ -34,7 +27,7 @@ function getStageStatus(stageNum: number, events: StreamEvent[]): {
   return { status: "pending" };
 }
 
-function StatusIcon({ status, idx }: { status: StageStatus; idx: number }) {
+function StatusIcon({ status, idx }) {
   if (status === "done")
     return (
       <div className="w-7 h-7 rounded-full bg-emerald-500 flex items-center justify-center shadow-sm">
@@ -62,9 +55,9 @@ function StatusIcon({ status, idx }: { status: StageStatus; idx: number }) {
   );
 }
 
-function DetailPills({ details }: { details: unknown }) {
+function DetailPills({ details }) {
   if (!details || typeof details !== "object") return null;
-  const entries = Object.entries(details as Record<string, unknown>).slice(0, 4);
+  const entries = Object.entries(details ).slice(0, 4);
   return (
     <div className="flex flex-wrap gap-1 mt-2">
       {entries.map(([k, v]) => (
@@ -79,7 +72,7 @@ function DetailPills({ details }: { details: unknown }) {
   );
 }
 
-export default function LiveRunStepper({ events, isProcessing }: LiveRunStepperProps) {
+export default function LiveRunStepper({ events, isProcessing }) {
   const hasStarted = events.length > 0;
 
   return (

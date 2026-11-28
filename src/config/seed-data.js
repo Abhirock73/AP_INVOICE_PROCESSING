@@ -1,8 +1,7 @@
 // Immutable initial seed data — always used for resetDemoData()
 // UPGRADED: 5 new vendors + 5 POs aligned with new sample scenarios
-import type { Vendor, PurchaseOrder, RunRecord } from "@/types/invoice";
 
-export const SEED_VENDORS: Vendor[] = [
+export const SEED_VENDORS = [
   {
     id: "v-001",
     name: "Acme Cloud Systems Inc.",
@@ -70,7 +69,7 @@ export const SEED_VENDORS: Vendor[] = [
   },
 ];
 
-export const SEED_PURCHASE_ORDERS: PurchaseOrder[] = [
+export const SEED_PURCHASE_ORDERS = [
   // ── 5 primary POs aligned with sample scenarios ───────────────────────────
   {
     id: "po-s001",
@@ -189,7 +188,7 @@ export const SEED_PURCHASE_ORDERS: PurchaseOrder[] = [
 
 // ── Seeded historical runs ────────────────────────────────────────────────────
 // Scenario 4 seed: INV-88412 from Northstar Logistics already processed
-export const SEED_RUNS: RunRecord[] = [
+export const SEED_RUNS = [
   {
     id: "run-seed-dup-88412",
     createdAt: "2026-11-20T09:15:00Z",

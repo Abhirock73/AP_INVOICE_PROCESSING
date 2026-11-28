@@ -6,19 +6,11 @@ import {
   User, ThumbsUp, ThumbsDown, FileCheck, ExternalLink, Copy, CheckCheck,
   TrendingDown
 } from "lucide-react";
-import type { RunRecord, DecisionStatus, CheckResult } from "@/types/invoice";
-
-interface DecisionResultViewProps {
-  run: RunRecord;
-  onOverride: (updated: RunRecord) => void;
-  onOpenAuditRun?: (runId: string) => void;
-}
 
 // ─── Status config ────────────────────────────────────────────────────────────
-const STATUS_CONFIG: Record<DecisionStatus, {
-  label: string; color: string; bg: string; border: string;
-  icon: React.ReactNode; badgeCls: string;
-}> = {
+const STATUS_CONFIG
+
+ = {
   AUTO_APPROVED: {
     label: "Auto Approved",
     color: "text-emerald-700",
@@ -46,7 +38,7 @@ const STATUS_CONFIG: Record<DecisionStatus, {
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-function ConfidenceBadge({ value }: { value: number }) {
+function ConfidenceBadge({ value }) {
   const pct = Math.round(value * 100);
   const cls = pct >= 90 ? "bg-emerald-100 text-emerald-700" : pct >= 78 ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-700";
   return (
@@ -56,7 +48,7 @@ function ConfidenceBadge({ value }: { value: number }) {
   );
 }
 
-function Num({ v, prefix = "$", cls = "" }: { v: number; prefix?: string; cls?: string }) {
+function Num({ v, prefix = "$", cls = "" }) {
   return (
     <span className={`font-mono tabular-nums ${cls}`}>
       {prefix}{v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -64,7 +56,7 @@ function Num({ v, prefix = "$", cls = "" }: { v: number; prefix?: string; cls?: 
   );
 }
 
-function CheckRow({ check }: { check: CheckResult }) {
+function CheckRow({ check }) {
   const [expanded, setExpanded] = useState(false);
   const icon = check.passed
     ? <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -118,7 +110,7 @@ function CheckRow({ check }: { check: CheckResult }) {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-export default function DecisionResultView({ run, onOverride, onOpenAuditRun }: DecisionResultViewProps) {
+export default function DecisionResultView({ run, onOverride, onOpenAuditRun }) {
   const [overrideNote, setOverrideNote] = useState("");
   const [overrideBy, setOverrideBy] = useState("AP Reviewer");
   const [confirmedPO, setConfirmedPO] = useState(run.decisionResult.poMatchResult.fuzzySuggestions[0] ?? "");
@@ -133,10 +125,10 @@ export default function DecisionResultView({ run, onOverride, onOpenAuditRun }: 
   const isMissingPO = !po.matched && !run.extracted.poNumber;
   const isDuplicateRejected = run.finalStatus === "REJECTED" && (dup.exactMatch || dup.fileHashMatch);
 
-  async function submitOverride(action: "APPROVE" | "REJECT" | "CONFIRM_PO") {
+  async function submitOverride(action) {
     setIsSubmitting(true);
     try {
-      const body: Record<string, string> = { action, by: overrideBy, note: overrideNote };
+      const body = { action, by: overrideBy, note: overrideNote };
       if (action === "CONFIRM_PO" && confirmedPO) body.confirmedPoNumber = confirmedPO;
       const res = await fetch(`/api/runs/${run.id}`, {
         method: "PATCH",
@@ -144,7 +136,7 @@ export default function DecisionResultView({ run, onOverride, onOpenAuditRun }: 
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error("Override failed");
-      const updated = await res.json() as RunRecord;
+      const updated = await res.json() ;
       onOverride(updated);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Override failed");
@@ -215,7 +207,7 @@ export default function DecisionResultView({ run, onOverride, onOpenAuditRun }: 
                 </p>
                 {onOpenAuditRun && (
                   <button
-                    onClick={() => onOpenAuditRun(dup.matchedRunId!)}
+                    onClick={() => onOpenAuditRun(dup.matchedRunId)}
                     className="mt-2 inline-flex items-center gap-1.5 text-xs text-rose-700 hover:text-rose-900 font-semibold"
                   >
                     <ExternalLink className="w-3 h-3" />

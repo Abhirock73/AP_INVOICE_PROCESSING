@@ -1,15 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getAllRuns, saveRun, getAllVendors, getAllPOs } from "@/lib/storage/repository";
 import { runPipeline } from "@/lib/engine/pipeline";
-import type { RunRecord, StreamEvent } from "@/types/invoice";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-export async function POST(req: NextRequest) {
+export async function POST(req) {
   const encoder = new TextEncoder();
 
-  function sendSSE(event: StreamEvent): Uint8Array {
+  function sendSSE(event) {
     return encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
   }
 
@@ -20,12 +19,12 @@ export async function POST(req: NextRequest) {
     }
 
     const formData = await req.formData();
-    let pdfBuffer: Buffer;
-    let fileName: string;
+    let pdfBuffer;
+    let fileName;
 
     // Only accept a real File upload — sampleId is now handled client-side
     // (UploadPanel fetches /samples/<id>.pdf in the browser and sends it as a File)
-    const file = formData.get("file") as File | null;
+    const file = formData.get("file") ;
 
     if (file) {
       const ab = await file.arrayBuffer();
@@ -53,16 +52,11 @@ export async function POST(req: NextRequest) {
             controller.enqueue(sendSSE(event));
 
             if (event.type === "pipeline_complete" && event.data) {
-              const output = event.data as {
-                runId: string;
-                extracted: RunRecord["extracted"];
-                decisionResult: RunRecord["decisionResult"];
-                aiSummary: RunRecord["aiSummary"];
-                stageTiming: RunRecord["stageTiming"];
-                fileHash: string;
-              };
+              const output = event.data
 
-              const run: RunRecord = {
+;
+
+              const run = {
                 id: output.runId,
                 createdAt: new Date().toISOString(),
                 fileName,

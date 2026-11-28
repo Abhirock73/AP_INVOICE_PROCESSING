@@ -1,21 +1,14 @@
 "use client";
 
 import { FileText, LayoutDashboard, BookOpen, Shield, RotateCcw, Zap } from "lucide-react";
-import type { TabId } from "@/app/page";
 
-interface HeaderProps {
-  activeTab: TabId;
-  onTabChange: (tab: TabId) => void;
-  onShowPolicy: () => void;
-}
-
-const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
+const TABS = [
   { id: "pipeline", label: "Live Pipeline", icon: <FileText className="w-3.5 h-3.5" /> },
   { id: "dashboard", label: "Operations", icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
   { id: "ledger", label: "PO Ledger", icon: <BookOpen className="w-3.5 h-3.5" /> },
 ];
 
-export default function Header({ activeTab, onTabChange, onShowPolicy }: HeaderProps) {
+export default function Header({ activeTab, onTabChange, onShowPolicy }) {
   async function handleReset() {
     if (!confirm("Reset all demo data to initial seed state? This cannot be undone.")) return;
     try {

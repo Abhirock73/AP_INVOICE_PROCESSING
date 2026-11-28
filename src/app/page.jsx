@@ -9,21 +9,18 @@ import DashboardView from "@/components/DashboardView";
 import POLedgerView from "@/components/POLedgerView";
 import PolicyModal from "@/components/PolicyModal";
 import SetupBanner from "@/components/SetupBanner";
-import type { StreamEvent, RunRecord } from "@/types/invoice";
-
-export type TabId = "pipeline" | "dashboard" | "ledger";
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<TabId>("pipeline");
+  const [activeTab, setActiveTab] = useState("pipeline");
   const [showPolicy, setShowPolicy] = useState(false);
-  const [events, setEvents] = useState<StreamEvent[]>([]);
-  const [currentRun, setCurrentRun] = useState<RunRecord | null>(null);
+  const [events, setEvents] = useState([]);
+  const [currentRun, setCurrentRun] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [auditRunId, setAuditRunId] = useState<string | null>(null);
+  const [auditRunId, setAuditRunId] = useState(null);
 
   function handleReset() { setEvents([]); setCurrentRun(null); }
 
-  function handleNewEvents(newEvents: StreamEvent[], finalRun?: RunRecord) {
+  function handleNewEvents(newEvents, finalRun) {
     setEvents(newEvents);
     if (finalRun) setCurrentRun(finalRun);
   }
