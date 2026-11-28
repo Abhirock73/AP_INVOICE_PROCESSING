@@ -226,10 +226,21 @@ export default function UploadPanel({ onEventsUpdate, onProcessingChange, onRese
             {SAMPLES.map((s) => (
               <button
                 key={s.id}
-                onClick={() => {
-                  const fd = new FormData();
-                  fd.append("sampleId", s.id);
-                  void startProcessing(fd, `${s.id}.pdf`);
+                onClick={async () => {
+                  if (isProcessing) return;
+                  // Fetch the PDF in the browser and send it as a real File upload.
+                  // This avoids server-side fs.readFile which breaks on Vercel.
+                  try {
+                    const res = await fetch(`/samples/${s.id}.pdf`);
+                    if (!res.ok) throw new Error(`Could not load sample PDF (${res.status})`);
+                    const blob = await res.blob();
+                    const pdfFile = new File([blob], `${s.id}.pdf`, { type: "application/pdf" });
+                    const fd = new FormData();
+                    fd.append("file", pdfFile);
+                    void startProcessing(fd, `${s.id}.pdf`);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Failed to load sample PDF");
+                  }
                 }}
                 disabled={isProcessing}
                 className="group flex items-center gap-3 px-3.5 py-3 rounded-xl border border-slate-200 bg-white text-left transition-all hover:border-indigo-300 hover:shadow-md hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none"

@@ -23,21 +23,19 @@ export async function POST(req: NextRequest) {
     let pdfBuffer: Buffer;
     let fileName: string;
 
-    const sampleId = formData.get("sampleId") as string | null;
+    // Only accept a real File upload — sampleId is now handled client-side
+    // (UploadPanel fetches /samples/<id>.pdf in the browser and sends it as a File)
     const file = formData.get("file") as File | null;
 
-    if (sampleId) {
-      const { promises: fsPromises } = await import("fs");
-      const pathMod = await import("path");
-      const samplePath = pathMod.join(process.cwd(), "public", "samples", `${sampleId}.pdf`);
-      pdfBuffer = Buffer.from(await fsPromises.readFile(samplePath));
-      fileName = `${sampleId}.pdf`;
-    } else if (file) {
+    if (file) {
       const ab = await file.arrayBuffer();
       pdfBuffer = Buffer.from(ab);
       fileName = file.name;
     } else {
-      return NextResponse.json({ error: "No file or sampleId provided" }, { status: 400 });
+      return NextResponse.json(
+        { error: "No file provided. Please upload a PDF file." },
+        { status: 400 }
+      );
     }
 
     const [existingRuns, purchaseOrders, vendors] = await Promise.all([
@@ -89,12 +87,14 @@ export async function POST(req: NextRequest) {
           }
           controller.close();
         } catch (err) {
+          // Expose the actual error message so the UI shows what went wrong
+          const message = err instanceof Error ? err.message : String(err);
           controller.enqueue(sendSSE({
             type: "pipeline_error",
             stage: 0,
             stageName: "Pipeline",
             status: "error",
-            error: err instanceof Error ? err.message : String(err),
+            error: message,
           }));
           controller.close();
         }
@@ -110,9 +110,8 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Internal server error" },
-      { status: 500 }
-    );
+    // Top-level catch — returns real error.message, never a generic "Server error"
+    const message = err instanceof Error ? err.message : String(err);
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

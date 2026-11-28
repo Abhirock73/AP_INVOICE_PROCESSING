@@ -1,4 +1,5 @@
-// Upgraded repository: live PO billedAmount update on approval
+// Storage: uses /tmp on Vercel (writable), ./data/ locally.
+// Every fs operation falls back to an in-memory store so storage can NEVER throw a 500.
 import { promises as fs } from "fs";
 import path from "path";
 import type { RunRecord, PurchaseOrder, Vendor } from "@/types/invoice";
@@ -10,55 +11,75 @@ interface StoreData {
   runs: RunRecord[];
 }
 
+// ── In-memory fallback (used when fs is unavailable) ─────────────────────────
+let _memStore: StoreData | null = null;
+
+function getMemStore(): StoreData {
+  if (!_memStore) _memStore = buildInitialStore();
+  return _memStore;
+}
+
+function setMemStore(data: StoreData): void {
+  _memStore = data;
+}
+
+// ── Storage path ──────────────────────────────────────────────────────────────
+const IS_PRODUCTION = Boolean(process.env.VERCEL || process.env.NODE_ENV === "production");
+
 function getStorePath(): string {
-  const isVercel = process.env.VERCEL === "1" || process.env.VERCEL_ENV !== undefined;
-  if (isVercel) return "/tmp/invoiceflow-store.json";
+  if (IS_PRODUCTION) return "/tmp/invoiceflow-store.json";
   return path.join(process.cwd(), "data", "store.json");
 }
 
 function buildInitialStore(): StoreData {
   return {
-    vendors: SEED_VENDORS,
-    purchaseOrders: SEED_PURCHASE_ORDERS,
-    runs: SEED_RUNS,
+    vendors: JSON.parse(JSON.stringify(SEED_VENDORS)) as Vendor[],
+    purchaseOrders: JSON.parse(JSON.stringify(SEED_PURCHASE_ORDERS)) as PurchaseOrder[],
+    runs: JSON.parse(JSON.stringify(SEED_RUNS)) as RunRecord[],
   };
 }
 
-async function ensureDir(filePath: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-}
-
+// ── fs helpers with graceful fallback ────────────────────────────────────────
 async function readStore(): Promise<StoreData> {
   const storePath = getStorePath();
   try {
     const raw = await fs.readFile(storePath, "utf-8");
-    return JSON.parse(raw) as StoreData;
+    const parsed = JSON.parse(raw) as StoreData;
+    setMemStore(parsed);
+    return parsed;
   } catch {
+    // File doesn't exist yet — write seed data and return it
     const initial = buildInitialStore();
-    await writeStore(initial);
+    await writeStore(initial); // best-effort; ignore failures
     return initial;
   }
 }
 
 async function writeStore(data: StoreData): Promise<void> {
+  // Always keep in-memory copy current
+  setMemStore(data);
+
   const storePath = getStorePath();
-  await ensureDir(storePath);
-  await fs.writeFile(storePath, JSON.stringify(data, null, 2), "utf-8");
+  try {
+    // Only create parent directory for local dev (./data/); /tmp always exists on Vercel
+    if (!IS_PRODUCTION) {
+      await fs.mkdir(path.dirname(storePath), { recursive: true });
+    }
+    await fs.writeFile(storePath, JSON.stringify(data, null, 2), "utf-8");
+  } catch {
+    // fs write failed (e.g. read-only fs outside /tmp) — mem store is already updated, continue
+  }
 }
 
-// ─── Live PO balance update ───────────────────────────────────────────────────
-function applyPOBilling(
-  store: StoreData,
-  poNumber: string,
-  invoiceAmount: number
-): void {
+// ── Live PO balance update ────────────────────────────────────────────────────
+function applyPOBilling(store: StoreData, poNumber: string, invoiceAmount: number): void {
   const po = store.purchaseOrders.find((p) => p.poNumber === poNumber);
   if (!po) return;
   po.billedAmount = Math.min(po.billedAmount + invoiceAmount, po.totalAmount);
   po.status = po.billedAmount >= po.totalAmount ? "FULLY_BILLED" : "PARTIALLY_BILLED";
 }
 
-// ─── Public API ───────────────────────────────────────────────────────────────
+// ── Public API ────────────────────────────────────────────────────────────────
 
 export async function getAllRuns(): Promise<RunRecord[]> {
   const store = await readStore();
@@ -97,7 +118,6 @@ export async function applyHumanOverride(
 
   if (override.action === "APPROVE") {
     run.finalStatus = "AUTO_APPROVED";
-    // Use confirmed PO if provided (for missing-PO approvals)
     const poNumber = override.confirmedPoNumber ?? run.extracted.poNumber;
     if (poNumber) applyPOBilling(store, poNumber, run.extracted.totalAmount);
   } else if (override.action === "REJECT") {
