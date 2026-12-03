@@ -80,7 +80,7 @@ export const SEED_PURCHASE_ORDERS = [
     billedAmount: 0,
     currency: "USD",
     createdAt: "2026-01-01",
-    expiresAt: "2026-06-30",
+    expiresAt: "2026-12-31",
     status: "OPEN",
     glCode: "7300",
     department: "Engineering",

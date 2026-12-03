@@ -129,6 +129,7 @@ export default function PolicyModal({ onClose }) {
                     "Exact duplicate invoice # detected",
                     "File hash duplicate (same PDF)",
                     "PO not found in system (non-empty PO#)",
+                    "PO belongs to a different vendor (vendor-PO mismatch)",
                     "Invoice exceeds PO remaining balance by >15%",
                     "PO is FULLY_BILLED or CLOSED",
                   ],
@@ -140,7 +141,10 @@ export default function PolicyModal({ onClose }) {
                   conditions: [
                     "Risk score ≥ 20",
                     "AI confidence < 78%",
+                    "Unknown / unapproved vendor",
                     "Missing PO # on invoice",
+                    "Invoice date after PO expiry date",
+                    "Invoice currency differs from PO currency",
                     "PO variance between 2% and 15%",
                     "Invoice > $50,000 (auto-approve cap)",
                     "Soft duplicate detected",

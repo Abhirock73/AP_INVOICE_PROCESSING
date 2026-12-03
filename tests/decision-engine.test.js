@@ -1,9 +1,19 @@
 // Upgraded Vitest suite covering all 5 scenarios + upgraded edge rules
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { promises as fs } from "fs";
+import os from "os";
+import path from "path";
 import { verifyMath } from "@/lib/engine/math-verifier";
 import { checkDuplicates } from "@/lib/engine/duplicate-checker";
-import { matchPO } from "@/lib/engine/po-matcher";
+import { matchPO, normalizeCurrency } from "@/lib/engine/po-matcher";
 import { runDecisionEngine } from "@/lib/engine/decision-engine";
+import {
+  saveRun,
+  getRunById,
+  getAllPOs,
+  applyHumanOverride,
+} from "@/lib/storage/repository";
+import { PATCH as patchRunOverride } from "@/app/api/runs/[id]/route";
 
 import { SEED_VENDORS, SEED_PURCHASE_ORDERS, SEED_RUNS } from "@/config/seed-data";
 import { AP_RULES } from "@/config/rules";
@@ -407,5 +417,321 @@ describe("Decision Engine — 5 scenarios", () => {
     const result = runDecisionEngine(inv, math, dup, po);
     expect(result.status).toBe("REJECTED");
     expect(result.failedCritical.length).toBeGreaterThan(0);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 5. Hard Gates: Vendor, Vendor-PO Consistency, Expiry, Currency
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("Decision Engine — Hard Gates (vendor, PO ownership, expiry, currency)", () => {
+  function runWithPO(inv) {
+    const math = verifyMath(inv);
+    const dup = checkDuplicates(inv, "gate-hash-" + inv.invoiceNumber, []);
+    const po = matchPO(inv, SEED_PURCHASE_ORDERS, SEED_VENDORS);
+    return runDecisionEngine(inv, math, dup, po);
+  }
+
+  it("Unknown vendor with valid PO routes to NEEDS_REVIEW", () => {
+    const inv = makeInvoice({
+      vendorName: "Unregistered Shadow Corp",
+      vendorTaxId: "99-9999999",
+      poNumber: "PO-2026-1001",
+    });
+    const result = runWithPO(inv);
+    expect(result.poMatchResult.vendorApproved).toBe(false);
+    expect(result.status).toBe("NEEDS_REVIEW");
+  });
+
+  it("Another vendor's PO (vendor-PO mismatch) hard-rejects as REJECTED", () => {
+    const inv = makeInvoice({
+      vendorName: "BluePeak Engineering Ltd.",
+      vendorTaxId: "98-7654321",
+      poNumber: "PO-2026-1001", // owned by v-001 Acme Cloud, not v-002 BluePeak
+    });
+    const result = runWithPO(inv);
+    expect(result.poMatchResult.vendorMismatch).toBe(true);
+    expect(result.status).toBe("REJECTED");
+  });
+
+  it("Invoice date after PO expiry routes to NEEDS_REVIEW", () => {
+    const inv = makeInvoice({
+      invoiceDate: "2027-01-05", // PO-2026-1001 expires 2026-12-31
+      dueDate: "2027-02-04",
+      poNumber: "PO-2026-1001",
+    });
+    const result = runWithPO(inv);
+    expect(result.poMatchResult.poExpired).toBe(true);
+    expect(result.status).toBe("NEEDS_REVIEW");
+  });
+
+  it("Invoice date equal to PO expiry date is still valid (AUTO_APPROVED)", () => {
+    const inv = makeInvoice({
+      invoiceDate: "2026-12-31",
+      dueDate: "2027-01-30",
+      poNumber: "PO-2026-1001",
+    });
+    const result = runWithPO(inv);
+    expect(result.poMatchResult.poExpired).toBe(false);
+    expect(result.status).toBe("AUTO_APPROVED");
+  });
+
+  it("Same currency (USD vs USD) passes Currency Match and auto-approves", () => {
+    const inv = makeInvoice({ currency: "USD", poNumber: "PO-2026-1001" });
+    const result = runWithPO(inv);
+    const currencyCheck = result.checks.find((c) => c.checkName === "Currency Match");
+    expect(currencyCheck?.passed).toBe(true);
+    expect(result.poMatchResult.currencyMismatch).toBe(false);
+    expect(result.status).toBe("AUTO_APPROVED");
+  });
+
+  it("Lowercase and padded currency code (\" usd \") normalizes to USD and auto-approves", () => {
+    const inv = makeInvoice({ currency: " usd ", poNumber: "PO-2026-1001" });
+    const result = runWithPO(inv);
+    const currencyCheck = result.checks.find((c) => c.checkName === "Currency Match");
+    expect(currencyCheck?.passed).toBe(true);
+    expect(currencyCheck?.details?.invoiceCurrency).toBe("USD");
+    expect(result.poMatchResult.currencyMismatch).toBe(false);
+    expect(result.status).toBe("AUTO_APPROVED");
+  });
+
+  it("Bare \"$\" symbol normalizes to USD and auto-approves (by assumption)", () => {
+    const inv = makeInvoice({ currency: "$", poNumber: "PO-2026-1001" });
+    const result = runWithPO(inv);
+    const currencyCheck = result.checks.find((c) => c.checkName === "Currency Match");
+    expect(currencyCheck?.passed).toBe(true);
+    expect(currencyCheck?.details?.invoiceCurrency).toBe("USD");
+    expect(result.status).toBe("AUTO_APPROVED");
+  });
+
+  it("Unambiguous symbols (€, £, ₹) normalize to ISO codes and route to NEEDS_REVIEW", () => {
+    expect(normalizeCurrency("€")).toBe("EUR");
+    expect(normalizeCurrency("£")).toBe("GBP");
+    expect(normalizeCurrency("₹")).toBe("INR");
+
+    for (const [symbol, code] of [["€", "EUR"], ["£", "GBP"], ["₹", "INR"]]) {
+      const inv = makeInvoice({ currency: symbol, poNumber: "PO-2026-1001" });
+      const result = runWithPO(inv);
+      const currencyCheck = result.checks.find((c) => c.checkName === "Currency Match");
+      expect(currencyCheck?.passed).toBe(false);
+      expect(currencyCheck?.details?.invoiceCurrency).toBe(code);
+      expect(result.poMatchResult.currencyMismatch).toBe(true);
+      expect(result.status).toBe("NEEDS_REVIEW");
+    }
+  });
+
+  it("Missing invoice currency routes to NEEDS_REVIEW with Currency Match failed", () => {
+    const inv = makeInvoice({ currency: "", poNumber: "PO-2026-1001" });
+    const result = runWithPO(inv);
+    const currencyCheck = result.checks.find((c) => c.checkName === "Currency Match");
+    expect(currencyCheck?.passed).toBe(false);
+    expect(currencyCheck?.details?.invoiceCurrency).toBe("");
+    expect(result.poMatchResult.currencyMismatch).toBe(true);
+    expect(result.status).toBe("NEEDS_REVIEW");
+  });
+
+  it("Invoice currency different from PO currency routes to NEEDS_REVIEW", () => {
+    const inv = makeInvoice({
+      currency: "EUR", // PO-2026-1001 is USD
+      poNumber: "PO-2026-1001",
+    });
+    const result = runWithPO(inv);
+    const currencyCheck = result.checks.find((c) => c.checkName === "Currency Match");
+    expect(currencyCheck?.passed).toBe(false);
+    expect(result.poMatchResult.currencyMismatch).toBe(true);
+    expect(result.status).toBe("NEEDS_REVIEW");
+  });
+
+  it("Currency mismatch together with a math failure still returns REJECTED", () => {
+    const inv = makeInvoice({
+      currency: "EUR",
+      subtotal: 4250,
+      taxAmount: 0,
+      totalAmount: 9999.00, // math failure
+      poNumber: "PO-2026-1001",
+    });
+    const result = runWithPO(inv);
+    const currencyCheck = result.checks.find((c) => c.checkName === "Currency Match");
+    expect(currencyCheck?.passed).toBe(false);
+    expect(result.poMatchResult.currencyMismatch).toBe(true);
+    expect(result.status).toBe("REJECTED");
+  });
+
+  it("Currency mismatch with larger nominal amount (e.g. INR vs USD) routes to NEEDS_REVIEW instead of false budget REJECTED", () => {
+    const inv = makeInvoice({
+      currency: "INR",
+      lineItems: [
+        { description: "Cloud Compute", quantity: 1, unitPrice: 45000, total: 45000, confidence: 0.98 },
+      ],
+      subtotal: 45000,
+      taxAmount: 0,
+      totalAmount: 45000,
+      poNumber: "PO-2026-1001", // $10,000 USD PO
+    });
+    const result = runWithPO(inv);
+    expect(result.poMatchResult.currencyMismatch).toBe(true);
+    expect(result.poMatchResult.exceedsBudget).toBe(false);
+    expect(result.status).toBe("NEEDS_REVIEW");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 6. Human Override Currency Guard (isolated temp store; never touches data/store.json)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("Human Override Currency Guard", () => {
+  let tmpDir;
+  let storePath;
+  let prevStoreEnv;
+
+  beforeEach(async () => {
+    prevStoreEnv = process.env.INVOICEFLOW_STORE_PATH;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "invoiceflow-test-"));
+    storePath = path.join(tmpDir, "store.json");
+    process.env.INVOICEFLOW_STORE_PATH = storePath;
+  });
+
+  afterEach(async () => {
+    if (prevStoreEnv === undefined) {
+      delete process.env.INVOICEFLOW_STORE_PATH;
+    } else {
+      process.env.INVOICEFLOW_STORE_PATH = prevStoreEnv;
+    }
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it("blocks APPROVE on mismatched currency, leaves state & billedAmount unchanged, saves nothing, and returns 409", async () => {
+    const run = makeRun({
+      id: "run-eur-mismatch",
+      finalStatus: "NEEDS_REVIEW",
+      extracted: makeInvoice({ currency: "€", poNumber: "PO-2026-1001", totalAmount: 4250 }),
+    });
+    await saveRun(run);
+    const beforeFile = await fs.readFile(storePath, "utf-8");
+    const poBefore = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+
+    const req = new Request("http://localhost/api/runs/run-eur-mismatch", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "APPROVE", by: "Reviewer", note: "Try force approve" }),
+    });
+    const res = await patchRunOverride(req, { params: Promise.resolve({ id: "run-eur-mismatch" }) });
+    const payload = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(payload.error).toContain("EUR");
+    expect(payload.error).toContain("USD");
+
+    const afterFile = await fs.readFile(storePath, "utf-8");
+    expect(afterFile).toBe(beforeFile);
+
+    const savedRun = await getRunById("run-eur-mismatch");
+    const poAfter = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+    expect(savedRun.finalStatus).toBe("NEEDS_REVIEW");
+    expect(savedRun.humanOverride).toBeUndefined();
+    expect(poAfter.billedAmount).toBe(poBefore.billedAmount);
+  });
+
+  it("blocks APPROVE on missing invoice currency and leaves billedAmount unchanged", async () => {
+    const run = makeRun({
+      id: "run-missing-currency",
+      finalStatus: "NEEDS_REVIEW",
+      extracted: makeInvoice({ currency: "", poNumber: "PO-2026-1001", totalAmount: 1000 }),
+    });
+    await saveRun(run);
+    const beforeFile = await fs.readFile(storePath, "utf-8");
+    const poBefore = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+
+    await expect(
+      applyHumanOverride("run-missing-currency", {
+        action: "APPROVE",
+        by: "Reviewer",
+        note: "Missing currency",
+        at: new Date().toISOString(),
+      })
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    const afterFile = await fs.readFile(storePath, "utf-8");
+    expect(afterFile).toBe(beforeFile);
+
+    const savedRun = await getRunById("run-missing-currency");
+    const poAfter = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+    expect(savedRun.finalStatus).toBe("NEEDS_REVIEW");
+    expect(savedRun.humanOverride).toBeUndefined();
+    expect(poAfter.billedAmount).toBe(poBefore.billedAmount);
+  });
+
+  it("blocks CONFIRM_PO on mismatched/missing currency and leaves billedAmount unchanged", async () => {
+    const run = makeRun({
+      id: "run-confirm-po-mismatch",
+      finalStatus: "NEEDS_REVIEW",
+      extracted: makeInvoice({ currency: "GBP", poNumber: "", totalAmount: 2000 }),
+    });
+    await saveRun(run);
+    const beforeFile = await fs.readFile(storePath, "utf-8");
+    const poBefore = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+
+    await expect(
+      applyHumanOverride("run-confirm-po-mismatch", {
+        action: "CONFIRM_PO",
+        by: "Reviewer",
+        note: "Confirming USD PO for GBP invoice",
+        confirmedPoNumber: "PO-2026-1001",
+        at: new Date().toISOString(),
+      })
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    const afterFile = await fs.readFile(storePath, "utf-8");
+    expect(afterFile).toBe(beforeFile);
+
+    const savedRun = await getRunById("run-confirm-po-mismatch");
+    const poAfter = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+    expect(savedRun.finalStatus).toBe("NEEDS_REVIEW");
+    expect(savedRun.humanOverride).toBeUndefined();
+    expect(poAfter.billedAmount).toBe(poBefore.billedAmount);
+  });
+
+  it("allows same-currency APPROVE (including normalized \" usd \" / \"$\") and updates billedAmount", async () => {
+    const run = makeRun({
+      id: "run-usd-ok",
+      finalStatus: "NEEDS_REVIEW",
+      extracted: makeInvoice({ currency: " usd ", poNumber: "PO-2026-1001", totalAmount: 1500 }),
+    });
+    await saveRun(run);
+    const poBefore = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+
+    const updated = await applyHumanOverride("run-usd-ok", {
+      action: "APPROVE",
+      by: "Reviewer",
+      note: "Verified",
+      at: new Date().toISOString(),
+    });
+
+    const poAfter = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+    expect(updated.finalStatus).toBe("AUTO_APPROVED");
+    expect(updated.humanOverride.action).toBe("APPROVE");
+    expect(poAfter.billedAmount).toBe(poBefore.billedAmount + 1500);
+  });
+
+  it("allows REJECT on a mismatched-currency run and keeps PO billedAmount unchanged", async () => {
+    const run = makeRun({
+      id: "run-eur-reject",
+      finalStatus: "NEEDS_REVIEW",
+      extracted: makeInvoice({ currency: "EUR", poNumber: "PO-2026-1001", totalAmount: 4250 }),
+    });
+    await saveRun(run);
+    const poBefore = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+
+    const updated = await applyHumanOverride("run-eur-reject", {
+      action: "REJECT",
+      by: "Reviewer",
+      note: "Wrong currency",
+      at: new Date().toISOString(),
+    });
+
+    const poAfter = (await getAllPOs()).find((p) => p.poNumber === "PO-2026-1001");
+    expect(updated.finalStatus).toBe("REJECTED");
+    expect(updated.humanOverride.action).toBe("REJECT");
+    expect(poAfter.billedAmount).toBe(poBefore.billedAmount);
   });
 });

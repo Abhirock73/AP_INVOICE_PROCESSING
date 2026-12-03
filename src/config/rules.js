@@ -32,12 +32,16 @@ export const AP_RULES = {
   FUZZY_MATCH_THRESHOLD: 0.65,
   MAX_FUZZY_SUGGESTIONS: 3,
 
-  // ── Risk scoring weights (sum to 100) ────────────────────────────────────
+  // ── Risk scoring weights (capped at 100) ─────────────────────────────────
   RISK_WEIGHTS: {
     mathFailed: 30,
     duplicateExact: 40,
     duplicateSoft: 20,
     poNotFound: 25,
+    vendorPoMismatch: 35,
+    vendorUnapproved: 20,
+    poExpired: 20,
+    currencyMismatch: 20,
     overBudget: 35,
     lowConfidence: 15,
     overCap: 10,

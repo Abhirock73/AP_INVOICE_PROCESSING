@@ -53,9 +53,13 @@ export async function PATCH(
     const updatedRun = await applyHumanOverride(id, override);
     return NextResponse.json(updatedRun);
   } catch (err) {
+    const status =
+      err && typeof err === "object" && "statusCode" in err && typeof err.statusCode === "number"
+        ? err.statusCode
+        : 500;
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to apply override" },
-      { status: 500 }
+      { status }
     );
   }
 }

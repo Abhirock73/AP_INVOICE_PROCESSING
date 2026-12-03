@@ -4,6 +4,7 @@ import { promises as fs } from "fs";
 import path from "path";
 
 import { SEED_VENDORS, SEED_PURCHASE_ORDERS, SEED_RUNS } from "@/config/seed-data";
+import { normalizeCurrency } from "@/lib/engine/po-matcher";
 
 // ── In-memory fallback (used when fs is unavailable) ─────────────────────────
 let _memStore = null;
@@ -21,6 +22,7 @@ function setMemStore(data) {
 const IS_PRODUCTION = Boolean(process.env.VERCEL || process.env.NODE_ENV === "production");
 
 function getStorePath() {
+  if (process.env.INVOICEFLOW_STORE_PATH) return process.env.INVOICEFLOW_STORE_PATH;
   if (IS_PRODUCTION) return "/tmp/invoiceflow-store.json";
   return path.join(process.cwd(), "data", "store.json");
 }
@@ -108,11 +110,31 @@ export async function applyHumanOverride(
   const run = store.runs.find((r) => r.id === runId);
   if (!run) throw new Error(`Run ${runId} not found`);
 
+  if (override.action === "APPROVE" || override.action === "CONFIRM_PO") {
+    const targetPoNumber = override.confirmedPoNumber || run.extracted?.poNumber;
+    if (targetPoNumber) {
+      const targetPO = store.purchaseOrders.find(
+        (p) => p.poNumber.toLowerCase() === targetPoNumber.toLowerCase()
+      );
+      if (targetPO) {
+        const invoiceCurrency = normalizeCurrency(run.extracted?.currency);
+        const poCurrency = normalizeCurrency(targetPO.currency);
+        if (!invoiceCurrency || !poCurrency || invoiceCurrency !== poCurrency) {
+          const err = new Error(
+            `Cannot approve override: invoice currency (${invoiceCurrency || "MISSING"}) does not match PO ${targetPO.poNumber} currency (${poCurrency || "MISSING"}).`
+          );
+          err.statusCode = 409;
+          throw err;
+        }
+      }
+    }
+  }
+
   run.humanOverride = override;
 
   if (override.action === "APPROVE") {
     run.finalStatus = "AUTO_APPROVED";
-    const poNumber = override.confirmedPoNumber ?? run.extracted.poNumber;
+    const poNumber = override.confirmedPoNumber || run.extracted.poNumber;
     if (poNumber) applyPOBilling(store, poNumber, run.extracted.totalAmount);
   } else if (override.action === "REJECT") {
     run.finalStatus = "REJECTED";

@@ -115,6 +115,7 @@ export default function DecisionResultView({ run, onOverride, onOpenAuditRun }) 
   const [overrideBy, setOverrideBy] = useState("AP Reviewer");
   const [confirmedPO, setConfirmedPO] = useState(run.decisionResult.poMatchResult.fuzzySuggestions[0] ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [overrideError, setOverrideError] = useState(null);
   const [showEmailDraft, setShowEmailDraft] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -127,6 +128,7 @@ export default function DecisionResultView({ run, onOverride, onOpenAuditRun }) 
 
   async function submitOverride(action) {
     setIsSubmitting(true);
+    setOverrideError(null);
     try {
       const body = { action, by: overrideBy, note: overrideNote };
       if (action === "CONFIRM_PO" && confirmedPO) body.confirmedPoNumber = confirmedPO;
@@ -135,11 +137,14 @@ export default function DecisionResultView({ run, onOverride, onOpenAuditRun }) 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Override failed");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || "Override failed");
+      }
       const updated = await res.json() ;
       onOverride(updated);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Override failed");
+      setOverrideError(err instanceof Error ? err.message : "Override failed");
     } finally {
       setIsSubmitting(false);
     }
@@ -466,6 +471,11 @@ export default function DecisionResultView({ run, onOverride, onOpenAuditRun }) 
                 {run.aiSummary.rejectionEmailDraft ? "Reject & Copy Email" : "Reject"}
               </button>
             </div>
+            {overrideError && (
+              <div className="mt-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {overrideError}
+              </div>
+            )}
           </div>
         )}
 

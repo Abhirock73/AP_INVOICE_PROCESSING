@@ -26,6 +26,31 @@ function similarity(a, b) {
   return 1 - levenshtein(a.toLowerCase(), b.toLowerCase()) / maxLen;
 }
 
+// Assumption: a bare "$" symbol is treated as USD (even though CAD, AUD, SGD, etc. also use "$").
+const CURRENCY_SYMBOL_MAP = {
+  "€": "EUR",
+  "£": "GBP",
+  "₹": "INR",
+  "$": "USD",
+};
+
+export function normalizeCurrency(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  if (CURRENCY_SYMBOL_MAP[trimmed]) return CURRENCY_SYMBOL_MAP[trimmed];
+  return trimmed.toUpperCase();
+}
+
+function toUtcDayMs(dateStr) {
+  if (!dateStr) return NaN;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr).trim());
+  if (isoMatch) {
+    return Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  }
+  const parsed = Date.parse(dateStr);
+  return Number.isNaN(parsed) ? NaN : parsed;
+}
+
 export function matchPO(
   invoice,
   purchaseOrders,
@@ -40,13 +65,14 @@ export function matchPO(
       v.name.toLowerCase() === invoice.vendorName.toLowerCase() ||
       (invoice.vendorTaxId && v.taxId === invoice.vendorTaxId)
   );
+  const vendorApproved = Boolean(vendor);
 
   if (!vendor) {
     checks.push({
       checkName: "Vendor Approval",
       passed: false,
-      severity: "CRITICAL",
-      message: `Vendor "${invoice.vendorName}" is not in the approved vendor list`,
+      severity: "WARNING",
+      message: `Vendor "${invoice.vendorName}" is not in the approved vendor list — manual approval required`,
       details: { vendorName: invoice.vendorName },
     });
   } else {
@@ -78,6 +104,11 @@ export function matchPO(
 
     return {
       matched: false,
+      vendor: vendor ?? undefined,
+      vendorApproved,
+      vendorMismatch: false,
+      poExpired: false,
+      currencyMismatch: false,
       exceedsBudget: false,
       fuzzySuggestions: fuzzySuggestions.slice(0, AP_RULES.MAX_FUZZY_SUGGESTIONS),
       checks,
@@ -110,38 +141,20 @@ export function matchPO(
 
     return {
       matched: false,
+      vendor: vendor ?? undefined,
+      vendorApproved,
+      vendorMismatch: false,
+      poExpired: false,
+      currencyMismatch: false,
       exceedsBudget: false,
       fuzzySuggestions: fuzzySuggestions.slice(0, AP_RULES.MAX_FUZZY_SUGGESTIONS),
       checks,
     };
   }
 
-  // ── 4. PO status check ─────────────────────────────────────────────────────
-  if (exactPO.status === "FULLY_BILLED" || exactPO.status === "CLOSED") {
-    checks.push({
-      checkName: "PO Status",
-      passed: false,
-      severity: "CRITICAL",
-      message: `PO ${exactPO.poNumber} is ${exactPO.status} — no further billing allowed`,
-      details: { poStatus: exactPO.status },
-    });
-    return {
-      matched: true,
-      purchaseOrder: exactPO,
-      vendor: vendor ?? undefined,
-      cumulativeBilled: exactPO.billedAmount,
-      remainingBalance: 0,
-      exceedsBudget: true,
-      exceedAmount: invoice.totalAmount,
-      varianceAmount: invoice.totalAmount,
-      variancePercent: 100,
-      fuzzySuggestions: [],
-      checks,
-    };
-  }
-
-  // ── 5. Vendor-PO consistency ───────────────────────────────────────────────
-  if (vendor && exactPO.vendorId !== vendor.id) {
+  // ── 4. Vendor-PO consistency ───────────────────────────────────────────────
+  const vendorMismatch = Boolean(vendor && exactPO.vendorId !== vendor.id);
+  if (vendorMismatch) {
     checks.push({
       checkName: "Vendor-PO Consistency",
       passed: false,
@@ -158,14 +171,73 @@ export function matchPO(
     });
   }
 
-  // ── 6. Cumulative balance + variance computation ───────────────────────────
+  // ── 5. PO expiry check (invoice date after PO expiresAt) ───────────────────
+  const invoiceDateMs = toUtcDayMs(invoice.invoiceDate);
+  const poExpiresMs = toUtcDayMs(exactPO.expiresAt);
+  const poExpired =
+    !Number.isNaN(invoiceDateMs) &&
+    !Number.isNaN(poExpiresMs) &&
+    invoiceDateMs > poExpiresMs;
+
+  if (exactPO.expiresAt) {
+    checks.push({
+      checkName: "PO Expiry",
+      passed: !poExpired,
+      severity: poExpired ? "WARNING" : "INFO",
+      message: poExpired
+        ? `Invoice date (${invoice.invoiceDate}) is after PO ${exactPO.poNumber} expiry date (${exactPO.expiresAt})`
+        : `Invoice date (${invoice.invoiceDate}) is within PO ${exactPO.poNumber} validity (expires ${exactPO.expiresAt})`,
+      details: { invoiceDate: invoice.invoiceDate, expiresAt: exactPO.expiresAt },
+    });
+  }
+
+  // ── 6. Currency match check ────────────────────────────────────────────────
+  const invoiceCurrency = normalizeCurrency(invoice.currency);
+  const poCurrency = normalizeCurrency(exactPO.currency);
+  const currencyMismatch = !invoiceCurrency || (Boolean(poCurrency) && invoiceCurrency !== poCurrency);
+
+  if (poCurrency || !invoiceCurrency) {
+    checks.push({
+      checkName: "Currency Match",
+      passed: !currencyMismatch,
+      severity: currencyMismatch ? "WARNING" : "INFO",
+      message: currencyMismatch
+        ? `Invoice currency (${invoiceCurrency || "MISSING"}) does not match PO ${exactPO.poNumber} currency (${poCurrency || "MISSING"})`
+        : `Invoice currency (${invoiceCurrency}) matches PO currency (${poCurrency})`,
+      details: { invoiceCurrency, poCurrency },
+    });
+  }
+
+  // ── 7. PO status check ─────────────────────────────────────────────────────
+  if (exactPO.status === "FULLY_BILLED" || exactPO.status === "CLOSED") {
+    checks.push({
+      checkName: "PO Status",
+      passed: false,
+      severity: "CRITICAL",
+      message: `PO ${exactPO.poNumber} is ${exactPO.status} — no further billing allowed`,
+      details: { poStatus: exactPO.status },
+    });
+    return {
+      matched: true,
+      purchaseOrder: exactPO,
+      vendor: vendor ?? undefined,
+      vendorApproved,
+      vendorMismatch,
+      poExpired,
+      currencyMismatch,
+      cumulativeBilled: exactPO.billedAmount,
+      remainingBalance: 0,
+      exceedsBudget: true,
+      exceedAmount: invoice.totalAmount,
+      varianceAmount: invoice.totalAmount,
+      variancePercent: 100,
+      fuzzySuggestions: [],
+      checks,
+    };
+  }
+
+  // ── 8. Cumulative balance + variance computation ───────────────────────────
   const remainingBalance = exactPO.totalAmount - exactPO.billedAmount;
-  const exceedsBudget = invoice.totalAmount > remainingBalance;
-  const exceedAmount = exceedsBudget ? invoice.totalAmount - remainingBalance : undefined;
-  const varianceAmount = exceedsBudget ? exceedAmount : undefined;
-  const variancePercent = exceedsBudget && remainingBalance > 0
-    ? ((invoice.totalAmount - remainingBalance) / remainingBalance) * 100
-    : undefined;
 
   checks.push({
     checkName: "PO Match",
@@ -179,6 +251,38 @@ export function matchPO(
       remainingBalance,
     },
   });
+
+  if (currencyMismatch) {
+    checks.push({
+      checkName: "Budget Check",
+      passed: false,
+      severity: "WARNING",
+      message: `Skipped automatic budget comparison: invoice is in ${invoiceCurrency || "MISSING"} while PO ${exactPO.poNumber} is in ${poCurrency || "MISSING"}`,
+      details: { invoiceAmount: invoice.totalAmount, remainingBalance, invoiceCurrency, poCurrency },
+    });
+
+    return {
+      matched: true,
+      purchaseOrder: exactPO,
+      vendor: vendor ?? undefined,
+      vendorApproved,
+      vendorMismatch,
+      poExpired,
+      currencyMismatch,
+      cumulativeBilled: exactPO.billedAmount,
+      remainingBalance,
+      exceedsBudget: false,
+      fuzzySuggestions: [],
+      checks,
+    };
+  }
+
+  const exceedsBudget = invoice.totalAmount > remainingBalance;
+  const exceedAmount = exceedsBudget ? invoice.totalAmount - remainingBalance : undefined;
+  const varianceAmount = exceedsBudget ? exceedAmount : undefined;
+  const variancePercent = exceedsBudget && remainingBalance > 0
+    ? ((invoice.totalAmount - remainingBalance) / remainingBalance) * 100
+    : undefined;
 
   // Variance check: compare invoice total against remaining balance
   if (exceedsBudget && variancePercent !== undefined) {
@@ -213,6 +317,10 @@ export function matchPO(
     matched: true,
     purchaseOrder: exactPO,
     vendor: vendor ?? undefined,
+    vendorApproved,
+    vendorMismatch,
+    poExpired,
+    currencyMismatch,
     cumulativeBilled: exactPO.billedAmount,
     remainingBalance,
     exceedsBudget,

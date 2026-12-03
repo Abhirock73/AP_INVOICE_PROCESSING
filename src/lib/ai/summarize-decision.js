@@ -24,6 +24,18 @@ function buildCheckSummary(result) {
     lines.push(`  Matched Run ID: ${result.duplicateResult.matchedRunId}`);
   }
   lines.push(`PO Match: ${result.poMatchResult.matched ? `MATCHED ${result.poMatchResult.purchaseOrder?.poNumber ?? ""}` : "NO PO FOUND"}`);
+  if (result.poMatchResult.vendorApproved === false) {
+    lines.push("  Vendor Status: UNAPPROVED / UNKNOWN VENDOR");
+  }
+  if (result.poMatchResult.vendorMismatch) {
+    lines.push("  Vendor-PO Consistency: MISMATCH (PO belongs to a different vendor)");
+  }
+  if (result.poMatchResult.poExpired) {
+    lines.push("  PO Validity: EXPIRED (invoice date is after PO expiry date)");
+  }
+  if (result.poMatchResult.currencyMismatch) {
+    lines.push("  Currency Match: MISMATCH (invoice currency differs from PO currency)");
+  }
   if (result.poMatchResult.exceedsBudget) {
     lines.push(`  Budget Exceeded by: $${result.poMatchResult.exceedAmount?.toFixed(2)} (+${result.poMatchResult.variancePercent?.toFixed(1)}%)`);
   }

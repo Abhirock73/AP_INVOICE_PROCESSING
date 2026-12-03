@@ -15,6 +15,10 @@ function computeRiskScore(
   if (duplicate.exactMatch || duplicate.fileHashMatch) score += W.duplicateExact;
   else if (duplicate.softMatch) score += W.duplicateSoft;
   if (!po.matched) score += W.poNotFound;
+  if (po.vendorMismatch) score += W.vendorPoMismatch;
+  if (po.vendorApproved === false) score += W.vendorUnapproved;
+  if (po.poExpired) score += W.poExpired;
+  if (po.currencyMismatch) score += W.currencyMismatch;
   if (po.exceedsBudget) score += W.overBudget;
   if (invoice.overallConfidence < AP_RULES.MIN_CONFIDENCE_THRESHOLD) score += W.lowConfidence;
   if (invoice.totalAmount > AP_RULES.MAX_AUTO_APPROVE_USD) score += W.overCap;
@@ -40,13 +44,19 @@ function computeStatus(
   // PO not found (non-empty PO#) → REJECTED
   if (!po.matched && invoice.poNumber) return "REJECTED";
 
+  // Vendor-PO mismatch (invoice vendor owns a different vendor's PO) → REJECTED
+  if (po.vendorMismatch) return "REJECTED";
+
   // PO overage check: >15% over remaining balance → REJECTED
   if (po.exceedsBudget && po.variancePercent !== undefined && po.variancePercent > AP_RULES.HARD_REJECT_OVERAGE_PERCENT) {
     return "REJECTED";
   }
 
   // ── NEEDS_REVIEW conditions ───────────────────────────────────────────────
+  if (po.vendorApproved === false) return "NEEDS_REVIEW";        // unknown vendor
   if (!po.matched && !invoice.poNumber) return "NEEDS_REVIEW";   // missing PO#
+  if (po.poExpired) return "NEEDS_REVIEW";                       // invoice date after PO expiry
+  if (po.currencyMismatch) return "NEEDS_REVIEW";                // invoice currency ≠ PO currency
   if (po.exceedsBudget) return "NEEDS_REVIEW";                    // 2–15% over
   if (po.variancePercent !== undefined && po.variancePercent > AP_RULES.TOLERANCE_PERCENT &&
       (po.varianceAmount === undefined || po.varianceAmount > AP_RULES.TOLERANCE_MAX_DOLLARS)) {
