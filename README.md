@@ -1,307 +1,273 @@
-# InvoiceFlow AP — AI-Powered Accounts Payable Invoice Automation
+# InvoiceFlow AP
 
-> From messy digital or scanned vendor PDF invoices to auditable, reasoned AP decisions (`AUTO_APPROVED` / `NEEDS_REVIEW` / `REJECTED`) in real time — with every dollar of math verified deterministically and every exception routed to a human reviewer.
+**AI-assisted accounts payable triage:** upload a vendor invoice PDF, Gemini extracts it into structured data, and plain JavaScript rules route it to `AUTO_APPROVED`, `NEEDS_REVIEW` or `REJECTED`.
 
-![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)
-![JavaScript](https://img.shields.io/badge/JavaScript-ES2022-yellow?logo=javascript)
-![Gemini SDK](https://img.shields.io/badge/@google%2Fgenai-0.14-orange?logo=google)
-![Vitest](https://img.shields.io/badge/Vitest-2.0-green?logo=vitest)
-![Vercel](https://img.shields.io/badge/Vercel-Live-black?logo=vercel)
+> **Status: portfolio prototype, not production software.** It has no authentication, no database and several known gaps in its approval rules. Read [Known limitations](#known-limitations) before relying on any decision. Do not upload real or confidential invoices.
 
 | | |
 |---|---|
-| **🚀 Live App** | **https://ap-invoice-processing.vercel.app/** |
-| **🎬 5-Minute Demo Video** | `[Add Loom Link Here]` |
+| **Live demo** | https://ap-invoice-processing.vercel.app/ |
+| **Demo video** | https://www.loom.com/share/c3b90df237de4d868e3f9e9186b901de |
+
+## Contents
+[Problem](#the-problem) · [How it works](#how-it-works) · [Decision rules](#decision-rules) · [Demo](#try-the-demo) · [UI](#user-interface) · [API](#api) · [Data](#data-and-storage) · [Setup](#local-setup) · [Tests](#testing) · [Limitations](#known-limitations) · [Roadmap](#roadmap)
 
 ---
 
-## The Problem
+## The problem
 
-AP teams at growing companies face a consistent set of bottlenecks:
+Accounts payable staff receive invoices as digital or scanned PDFs, then check the arithmetic, look for resubmissions, match a purchase order (PO) and track how much of that PO is already billed. This project automates a first pass over those checks and leaves exceptions to a person.
 
-- **Multi-vendor PDF chaos** — invoices arrive as clean text PDFs, low-res scans, or image-only faxes, each in a different format.
-- **Split POs & cumulative billing** — a single Purchase Order may be billed across 3–5 partial invoices; teams lose track of remaining balances and accidentally over-approve.
-- **Duplicate resubmissions** — vendors resubmit invoices with minor filename changes; without automated fingerprinting, AP clerks pay twice.
-- **Manual Friday-afternoon errors** — arithmetic mistakes, unapproved surcharges, and missing PO numbers slip through when reviewers are rushed.
+## How it works
 
-**InvoiceFlow AP** automates end-to-end triage: it extracts every field from any PDF format, verifies every dollar of arithmetic, checks for duplicates, matches live PO balances, scores risk deterministically, and routes to `AUTO_APPROVED`, `NEEDS_REVIEW`, or `REJECTED` — keeping humans in the loop only for the cases that genuinely need them.
-
----
-
-## Architecture: Hybrid AI + Deterministic Engine
-
-The core design principle: **AI extracts, deterministic code decides.**
+**Design principle: the model extracts, code decides.** The model never sets the approval status and is not asked to do arithmetic. The rules are only as good as the extracted values, so a consistent misread can still pass.
 
 ```mermaid
 flowchart TD
-    A["📄 PDF Upload\n(digital or scanned)"] --> B
-
-    subgraph SSE["5-Stage SSE Pipeline  (real-time events to browser)"]
-        B["🤖 Stage 1 · AI Extraction\nGemini multimodal vision → strict JSON schema\nper-field confidence scores 0.0–1.0"]
-        B --> C["🧮 Stage 2 · Math Verification\nRecompute every line: qty × unit = total\nsubtotal + tax = invoice total"]
-        C --> D["🔁 Stage 3 · Duplicate Check\nSHA-256 file hash · exact invoice# match\nsoft duplicate: same vendor + ±1% amount + ±3 days"]
-        D --> E["📋 Stage 4 · PO Matching\nExact PO lookup · cumulative split-PO balance\nLevenshtein fuzzy match → suggest alternatives"]
-        E --> F["⚖️ Stage 5 · Decision Engine\nRisk score 0–100 · tolerance thresholds\nFinal routing: AUTO_APPROVED / NEEDS_REVIEW / REJECTED"]
-    end
-
-    F --> G["💬 AI Executive Summary\nPlain-English explanation + vendor email draft\n(generated from deterministic results, not raw invoice)"]
-    G --> H["📊 Operations Dashboard\nAudit trail · KPIs · human override panel"]
-    G --> I["📒 Live PO Ledger\nBilledAmount increments on approval"]
+    A[PDF upload] --> B[1. AI extraction<br/>Gemini, JSON schema + Zod]
+    B --> C[2. Math verification]
+    C --> D[3. Duplicate check]
+    D --> E[4. PO matching]
+    E --> F[5. Decision engine<br/>+ AI summary and email draft]
+    F --> G[(JSON store)]
+    G --> H[Dashboard and PO ledger]
+    G --> I[Human override]
 ```
 
-### AI vs. Deterministic — Why Both?
+Progress is streamed to the browser as Server-Sent Events, with the measured time for each stage.
 
-| Concern | AI Layer (`@google/genai`) | Deterministic Engine (`src/lib/engine/`) |
+| Stage | What it does | Code |
 |---|---|---|
-| **PDF ingestion** | Multimodal vision OCR for scanned/image PDFs | — |
-| **Field extraction** | Invoice #, vendor, dates, PO#, line items, tax, totals | — |
-| **Confidence scoring** | Per-field `0.0–1.0` confidence score | Rejects extraction if `overallConfidence < 0.78` |
-| **Arithmetic** | ❌ Never — LLMs hallucinate sums | ✅ All math: `qty × unit`, subtotal + tax = total |
-| **Duplicate detection** | — | ✅ SHA-256 file hash + exact invoice# + soft match |
-| **PO balance tracking** | — | ✅ Cumulative `billedAmount` updated on every approval |
-| **Approval decision** | ❌ Never decides status | ✅ Sole owner of `AUTO_APPROVED / NEEDS_REVIEW / REJECTED` |
-| **Human communication** | ✅ Plain-English executive summary + vendor email draft | — |
+| 1. Extraction | Sends the PDF to Gemini (temperature 0.1) and validates the JSON with Zod. Works on the PDF directly, so there is no separate OCR step. | `lib/ai/extract-invoice.js` |
+| 2. Math | Recomputes line totals, subtotal and invoice total. | `lib/engine/math-verifier.js` |
+| 3. Duplicates | SHA-256 of the file, vendor + invoice number, and a soft match. | `lib/engine/duplicate-checker.js` |
+| 4. PO matching | Vendor list check, exact PO lookup, remaining balance, suggestions. | `lib/engine/po-matcher.js` |
+| 5. Decision | Risk score and status. Then a second Gemini call writes a summary, a recommended action and, for exceptions, a vendor email draft. | `lib/engine/decision-engine.js`, `lib/ai/summarize-decision.js` |
 
-> **Why this split?** LLMs are excellent at converting unstructured visual content into structured data. They are unreliable at arithmetic and must never own a financial routing decision. The deterministic engine has zero ambiguity, is fully unit-tested, and produces an auditable trail for every check.
+The summary call receives the extracted header fields and rule results, not the PDF. The email is a draft only; nothing is sent.
 
----
+**Extracted fields:** invoice number, invoice and due dates, vendor name and tax ID, PO number, line items (description, quantity, unit price, total, confidence), subtotal, tax, total, currency, payment terms, overall confidence, extraction notes. Confidence values are **reported by the model about itself** and are not calibrated. Only line items and the invoice as a whole have them.
 
-## Business Rules & Policy Thresholds
+## Decision rules
 
-All constants live in [`src/config/rules.js`](src/config/rules.js) — single source of truth for engine, tests, and UI.
+Thresholds live in `src/config/rules.js`. Some UI text repeats them by hand.
 
-| Rule | Value | Triggered Action |
+### Routing, in evaluation order
+
+**`REJECTED`** if any of:
+1. A math check fails.
+2. The file hash, or vendor name + invoice number, matches a run from the last 90 days.
+3. The invoice has a PO number that does not exist.
+4. The PO is `FULLY_BILLED` or `CLOSED`.
+5. The total exceeds the PO's remaining balance by more than 15%.
+
+**`NEEDS_REVIEW`** otherwise, if any of:
+- No PO number
+- Total exceeds the remaining balance by any amount up to 15%
+- Soft duplicate
+- Overall confidence below 0.78
+- Total above $50,000
+- Risk score of 20 or more
+
+**`AUTO_APPROVED`** otherwise.
+
+**These do NOT block auto-approval**, even though the first two are displayed as `CRITICAL`: unapproved vendor, PO belonging to a different vendor, expired PO, non-USD currency, low line-item confidence, zero or negative total.
+
+`rules.js` defines a 2% / $50 PO tolerance, but it currently **has no effect on routing**: any overage goes to review or rejection.
+
+### Math checks
+
+| Check | Passes when the difference is |
+|---|---|
+| Sum of (qty × unit price) vs subtotal | ≤ $0.50 or ≤ 2% |
+| Each line: qty × unit price vs line total | ≤ $0.50 or ≤ 2% |
+| Subtotal + tax vs total | ≤ $0.50 or ≤ 0.5% |
+| Recomputed lines + tax vs total ("hidden fee") | ≤ $0.50 |
+
+Any failure rejects the invoice. Shipping, discounts or fees that are not extracted as line items or tax will therefore cause rejection.
+
+### Duplicate and PO logic
+- **Soft duplicate:** same vendor, amount within 1%, invoice date within 3 days.
+- The 90-day window is measured from when the earlier run was processed, not its invoice date.
+- **Remaining balance:** PO total minus billed amount.
+- **Unknown PO number:** up to 3 suggestions with at least 65% Levenshtein similarity.
+- **Missing PO number:** suggests up to 3 open POs of the same vendor (not a fuzzy match).
+
+### Risk score (capped at 100)
+
+| Signal | Points |
+|---|---|
+| Exact or file duplicate | 40 |
+| Over remaining PO balance | 35 |
+| Math failed | 30 |
+| PO not matched | 25 |
+| Soft duplicate | 20 |
+| Low confidence | 15 |
+| Overage above 2% | 15 |
+| Above $50,000 | 10 |
+
+This is a hand-set additive score, not a trained or validated model.
+
+### Human override
+A reviewer can **Approve**, **Reject** or **Confirm a suggested PO**, with a name and note.
+- Approve and Confirm PO set the status to `AUTO_APPROVED` and add the amount to the PO. The override record is what shows a human did it.
+- No rules are re-run on override.
+- Rejecting an already approved invoice **does not return the amount** to the PO.
+
+## Try the demo
+
+Click **Reset Demo** first, then run a sample. The demo data is shared by visitors on the same server instance.
+
+| Sample (`public/samples/`) | Scenario | Intended result |
 |---|---|---|
-| PO variance tolerance | **2.0 %** | Auto-approve if within cap |
-| Tolerance dollar cap | **\$50.00** | Variance must also be ≤ \$50 to auto-approve |
-| Hard-reject overage | **> 15.0 %** over remaining PO balance | → `REJECTED` |
-| Review band | 2 %–15 % over remaining PO balance | → `NEEDS_REVIEW` |
-| Min AI confidence | **0.78** (78 %) | Any critical field below → `NEEDS_REVIEW` |
-| Auto-approve cap | **\$50,000** per invoice | Above cap → `NEEDS_REVIEW` |
-| Duplicate window | **90 days** rolling | Exact duplicate → `REJECTED` |
-| Soft-duplicate amount variance | **1.0 %** | Same vendor + similar amount + ±3 days → `NEEDS_REVIEW` |
-| Rounding floor | **\$0.50** | Deltas below floor ignored as rounding |
-| Fuzzy PO match threshold | **65 %** Levenshtein similarity | Suggests up to 3 alternative POs |
+| `01-happy-path-acme-cloud.pdf` | $4,250, exact PO | `AUTO_APPROVED` |
+| `02-split-po-partial-billing.pdf` | $3,400 against $3,500 remaining | `AUTO_APPROVED`, $100 left |
+| `03-tax-and-surcharge-variance.pdf` | $225 surcharge, 9% over a $2,500 PO (tax is $0) | `NEEDS_REVIEW` |
+| `04-duplicate-invoice.pdf` | `INV-88412`, already in seed data | `REJECTED` |
+| `05-scanned-missing-po.pdf` | Image-only PDF, no PO | `NEEDS_REVIEW`, suggests `PO-2026-1005` |
 
-### Operational Assumptions
+- Results depend on live model output and can vary. If sample 05's printed `[NOT SPECIFIED]` is extracted as a PO number, it will be rejected instead.
+- Running the same file twice without a reset is rejected as a duplicate.
+- All samples are synthetic. Sample 05 is a generated image with a slight rotation, not a real scan.
+- Sample 04 relies on a seed run dated 2026-11-20, so it **stops being detected after about 18 February 2027**.
 
-- **No authentication** — open demo for zero-friction evaluation; production path: SSO + RBAC (see Roadmap).
-- **In-process JSON store** (`data/store.json`) — serverless-compatible, reset anytime via **Reset Demo Data**.
-- **Currency** — all amounts normalised to USD; multi-currency conversion is a roadmap item.
-- **PO ledger deduction** — `billedAmount` on the matched PO increments immediately upon `AUTO_APPROVED` decision or any human `APPROVE` / `CONFIRM_PO` override.
-- **AI model** — `gemini-3.5-flash-lite` by default; override via `GEMINI_MODEL` env var.
-- **SSE streaming** — real events, not fake progress bars. Each stage fires `stage_start` → `stage_complete` (or `stage_error`) with exact millisecond latency.
+## User interface
 
----
+| View | Contents |
+|---|---|
+| **Live Pipeline** | Upload or sample cards, stage trace, result panel: status, risk score, summary, extracted data next to the PO, line items, rule checklist, email draft, stage timings, override |
+| **Operations** | Total, approved, review, rejected, average risk, total value; filterable run history; audit drawer |
+| **PO Ledger** | Budget, billed, remaining and utilisation per PO |
+| **Policy** (modal) | Thresholds, risk weights, routing summary |
+| **Setup banner** | Warns when the API key is missing or a placeholder |
 
-## Interactive Demo — Test in 60 Seconds
-
-### 3 Steps
-
-1. **Open the live app** → https://ap-invoice-processing.vercel.app/
-2. **Click any sample scenario card** on the left panel (or drag-and-drop your own PDF). Watch the Live Execution Trace update stage-by-stage in real time.
-3. **Inspect results** — check the Decision Result panel (right), flip to **Operations** for KPIs + audit drawer, then **PO Ledger** to see the live balance update. Hit **Reset Demo** anytime to restore seed data.
-
-### 5 Built-in Sample PDFs
-
-| # | File | Edge Case Demonstrated | Key Rule Triggered | Expected Decision |
-|---|---|---|---|---|
-| 01 | `01-happy-path-acme-cloud.pdf` | Clean digital PDF, exact PO match | All checks pass, risk score < 20 | ✅ `AUTO_APPROVED` |
-| 02 | `02-split-po-partial-billing.pdf` | Phase 2 of multi-phase PO; \$6,500 already billed | Cumulative balance check; \$3,400 of \$3,500 remaining | ✅ `AUTO_APPROVED` |
-| 03 | `03-tax-and-surcharge-variance.pdf` | Unapproved \$225 surcharge on \$2,500 PO (+9%) | Variance 2 %–15 % band → review | ⚠️ `NEEDS_REVIEW` |
-| 04 | `04-duplicate-invoice.pdf` | Resubmission of INV-88412 (seeded historical run) | Exact invoice# duplicate within 90-day window | ❌ `REJECTED` |
-| 05 | `05-scanned-missing-po.pdf` | Image-only raster scan, no PO# on invoice | Missing PO# + fuzzy suggestion PO-2026-1005 | ⚠️ `NEEDS_REVIEW` |
-
----
-
-## Application Views & Key Features
-
-**Live Pipeline tab**
-- Dropzone accepts any PDF ≤ 20 MB (text or scanned image).
-- Five sample scenario cards for instant demo with expected outcome badges.
-- **Live Execution Trace** — real SSE events per stage with exact ms latency badges. Idle state shows static pipeline preview; active state shows pulsing indigo ring on current stage.
-
-**Decision Result panel**
-- Executive verdict banner: status badge, risk score `/100`, AI summary inline.
-- Side-by-side extracted invoice vs. matched PO with all financial figures in `font-mono tabular-nums`.
-- Line items table with per-item AI confidence badges.
-- Rule Audit Checklist — every deterministic check expanded or collapsed.
-- **Vendor Clarification Email Draft** — auto-generated for all `NEEDS_REVIEW` / `REJECTED` decisions; one-click Copy.
-- **Human-in-the-Loop Override** — Approve, Reject, or Confirm Suggested PO with reviewer name + justification note. Override updates the PO ledger live.
-
-**Operations Dashboard tab**
-- 6 KPI cards: Total Invoices, Auto Approved (%), Needs Review, Rejected, Avg Risk Score, Total Value.
-- Filterable run history table with risk score bars and status pills.
-- **Audit Drawer** — slide-in full `DecisionResultView` for any historical run.
-
-**PO Ledger tab**
-- Live procurement ledger with Budget / Billed / Remaining for each PO.
-- Colour-coded utilisation bars: green ≤ 70 %, amber 70–90 %, rose ≥ 90 %.
-- One-click Refresh to reflect latest approvals.
-
-**Policy Rules modal**
-- Full threshold table pulled live from `AP_RULES` constants.
-- Risk weight breakdown and routing logic decision tree.
-
----
-
-## Tech Stack
-
-| Layer | Technology | Version |
-|---|---|---|
-| Framework | Next.js (App Router) | ^15.0.0 |
-| Language | JavaScript (ES modules, JSX) | — |
-| AI SDK | `@google/genai` | ^0.14.0 |
-| Schema validation | Zod | ^3.23.8 |
-| PDF generation (samples) | `pdf-lib` | ^1.17.1 |
-| Image processing | `sharp` | ^0.33.5 |
-| UI icons | `lucide-react` | ^0.469.0 |
-| Styling | Tailwind CSS | ^3.4.0 |
-| Testing | Vitest | ^2.0.0 |
-| Script runner | node | built-in |
-| Runtime | React 19 / Node.js | ^19.0.0 |
-
-### API Routes
+## API
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/process-invoice` | Accepts `multipart/form-data` (PDF file or `sampleId`). Streams SSE events. `maxDuration = 60s`. |
-| `GET` | `/api/runs` | Returns all run records + KPI summary. |
-| `PATCH` | `/api/runs/[id]` | Human override: `action` ∈ `{APPROVE, REJECT, CONFIRM_PO}`, optional `confirmedPoNumber`. |
-| `GET` | `/api/pos` | Returns all PO ledger entries with computed `remainingBalance` and `utilizationPercent`. |
-| `POST` | `/api/reset` | Resets in-memory store to `SEED_VENDORS`, `SEED_PURCHASE_ORDERS`, `SEED_RUNS`. |
-| `GET` | `/api/check-setup` | Returns `{ apiKeyMissing: boolean }` for the setup banner. |
+| `POST` | `/api/process-invoice` | `multipart/form-data` with a `file` field. Returns an SSE stream. `maxDuration` 60 s. |
+| `GET` | `/api/runs` | All runs and KPIs |
+| `GET` | `/api/runs/[id]` | One run |
+| `PATCH` | `/api/runs/[id]` | Body: `action` (`APPROVE`, `REJECT`, `CONFIRM_PO`), `by`, optional `note`, `confirmedPoNumber` |
+| `GET` | `/api/pos` | PO ledger with remaining balance and utilisation |
+| `POST` | `/api/reset` | Restores seed data |
+| `GET` | `/api/check-setup` | `{ apiKeyMissing }` |
 
-### Project Structure
+**SSE events:** `stage_start`, `stage_complete`, `stage_error` (extraction stage only), `pipeline_complete`, `pipeline_error`. `pipeline_complete` is sent twice; the second one carries the saved run in `data.run`.
+
+## Data and storage
+
+One JSON document holding `vendors`, `purchaseOrders` and `runs`.
+
+| Environment | Location |
+|---|---|
+| Local development | `data/store.json` (git-ignored) |
+| Vercel or `NODE_ENV=production` | `/tmp/invoiceflow-store.json` |
+
+If the file cannot be written, an in-memory copy is used. Seed data (`src/config/seed-data.js`): 8 vendors, 8 POs and 1 historical run. Uploaded PDFs are not stored, but extracted data is, and PDFs are sent to Google's Gemini API.
+
+## Tech stack
+
+Next.js 15 (App Router) · React 19 · JavaScript · Tailwind CSS 3 · `@google/genai` 0.14 · Zod 3 · Vitest 2 · lucide-react · pdf-lib and sharp (sample generation)
 
 ```
-invoiceflow-ap/
-├── src/
-│   ├── app/
-│   │   ├── page.jsx                  # Main shell — 3-tab layout, SSE state
-│   │   ├── layout.jsx                # Force light mode, metadata
-│   │   ├── globals.css               # Tailwind base + light-mode lock
-│   │   └── api/
-│   │       ├── process-invoice/      # SSE pipeline endpoint
-│   │       ├── runs/[id]/            # Human override PATCH
-│   │       ├── runs/                 # Run history GET
-│   │       ├── pos/                  # PO ledger GET
-│   │       ├── reset/                # Demo reset POST
-│   │       └── check-setup/          # API key probe GET
-│   ├── components/
-│   │   ├── Header.jsx                # Sticky glass nav + tab switcher
-│   │   ├── UploadPanel.jsx           # Dropzone + 5 sample scenario cards
-│   │   ├── LiveRunStepper.jsx        # Real-time SSE stage trace
-│   │   ├── DecisionResultView.jsx    # Verdict banner + audit checklist + overrides
-│   │   ├── DashboardView.jsx         # KPI cards + run history table + audit drawer
-│   │   ├── POLedgerView.jsx          # Live PO budget/billed/remaining table
-│   │   ├── PolicyModal.jsx           # AP_RULES thresholds modal
-│   │   └── SetupBanner.jsx           # Missing API key / billing warning
-│   ├── lib/
-│   │   ├── ai/
-│   │   │   ├── client.js             # @google/genai singleton, reads GEMINI_API_KEY
-│   │   │   ├── extract-invoice.js    # Multimodal PDF → ExtractedInvoice (Zod-validated)
-│   │   │   └── summarize-decision.js # Executive summary + vendor email draft
-│   │   ├── engine/
-│   │   │   ├── pipeline.js           # AsyncGenerator — 5 SSE stages with timing
-│   │   │   ├── math-verifier.js      # Line-item arithmetic + hidden fee detection
-│   │   │   ├── duplicate-checker.js  # SHA-256 + exact + soft duplicate detection
-│   │   │   ├── po-matcher.js         # Exact + Levenshtein fuzzy PO matching
-│   │   │   └── decision-engine.js    # Risk scoring + final routing status
-│   │   └── storage/
-│   │       └── repository.js         # In-process JSON store + PO billedAmount updates
-│   └── config/
-│       ├── rules.js                  # AP_RULES — all policy constants
-│       └── seed-data.js              # SEED_VENDORS, SEED_PURCHASE_ORDERS, SEED_RUNS
-├── tests/
-│   └── decision-engine.test.js       # 25 Vitest unit tests
-├── scripts/
-│   └── generate-samples.js           # Generates 5 PDFs in public/samples/
-├── public/
-│   └── samples/                      # 5 pre-built scenario PDFs
-├── .env.local                        # GEMINI_API_KEY + GEMINI_MODEL (not committed)
-└── data/
-    └── store.json                    # Runtime state (auto-created, gitignored)
+src/
+  app/            page, layout, API routes
+  components/     UI
+  lib/ai/         Gemini client, extraction, summary
+  lib/engine/     pipeline, math, duplicates, PO matching, decision
+  lib/storage/    JSON repository
+  config/         rules.js, seed-data.js
+tests/            decision-engine.test.js
+scripts/          generate-samples.js
+public/samples/   5 sample PDFs
 ```
 
----
+## Local setup
 
-## Local Setup
-
-### Prerequisites
-- Node.js ≥ 18
-- A [Google AI Studio](https://aistudio.google.com/) API key (Gemini)
-
-### Install & Run
+Requires Node.js 18.18+ and a [Google AI Studio](https://aistudio.google.com/) API key.
 
 ```bash
-# 1. Clone
-git clone https://github.com/your-username/invoiceflow-ap.git
-cd invoiceflow-ap
-
-# 2. Install dependencies
+git clone <your-repo-url>
+cd <repo-folder>
 npm install
-
-# 3. Configure environment
-cp .env.example .env.local
-# Edit .env.local and add your key:
-#   GEMINI_API_KEY=your_key_here
-#   GEMINI_MODEL=gemini-3.5-flash-lite
-
-# 4. Generate sample PDFs
-node scripts/generate-samples.js
-# → creates public/samples/01-happy-path-acme-cloud.pdf … 05-scanned-missing-po.pdf
-
-# 5. Run unit tests (25 deterministic tests, no API key needed)
-npm test
-
-# 6. Start dev server
-npm run dev
-# → http://localhost:3000
+cp .env.example .env.local     # Windows cmd: copy .env.example .env.local
+npm run dev                    # http://localhost:3000
 ```
 
-### Environment Variables (`.env.example`)
+| Variable | Required | Default |
+|---|---|---|
+| `GEMINI_API_KEY` | Yes, to process invoices | none |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` |
 
-```env
-# Required — Gemini API key from https://aistudio.google.com/
-GEMINI_API_KEY=your_gemini_api_key_here
+Without a key the dashboard, ledger and unit tests work, but **no invoice can be processed**.
 
-# Optional — defaults to gemini-3.5-flash-lite
-GEMINI_MODEL=gemini-3.5-flash-lite
-```
+Samples are already included. `npm run generate-samples` deletes and recreates them. Production build: `npm run build && npm start`.
 
-> **Note:** The Gemini API free tier may be unavailable depending on your Google Cloud project. If you see a 403 `PERMISSION_DENIED` error, upgrade billing at [aistudio.google.com/billing](https://aistudio.google.com/billing). All deterministic engine features and the dashboard work without a Gemini key.
-
-### Unit Tests
+## Testing
 
 ```bash
-npm test          # Run all 25 tests once
-npm run test:watch  # Watch mode
+npm test
 ```
 
-**25 tests across 4 suites:**
+25 unit tests in one file; they need no API key.
 
-| Suite | Tests | What It Covers |
-|---|---|---|
-| Math Verifier | 5 | Line-item arithmetic, hidden fees, rounding floor |
-| Duplicate Checker | 5 | SHA-256, exact match, soft match, 90-day window |
-| PO Matcher | 5 | Exact match, fuzzy suggest, cumulative balance, budget overage |
-| Decision Engine | 10 | All 5 scenarios + tolerance bands, duplicate rejection, missing PO, over-cap |
+| Group | Tests |
+|---|---|
+| Math verifier | 5 |
+| Duplicate checker | 5 |
+| PO matcher (one also exercises the decision engine) | 7 |
+| Decision engine | 8 |
 
----
+**Not covered:** AI extraction and summary, the sample PDFs, pipeline, API routes, storage, overrides, UI. The scenario tests use hand-written invoice objects, so they do not show that Gemini reads the PDFs correctly. No extraction accuracy or latency benchmark has been run.
 
-## Production Roadmap
+## Known limitations
 
-| Priority | Feature | Notes |
-|---|---|---|
-| **P0** | **PostgreSQL / Supabase persistence** | Replace `data/store.json`; enables multi-instance deployment, audit history at scale |
-| **P1** | **SSO + RBAC** | Tiered approval limits (e.g., AP clerk ≤ \$5k, manager ≤ \$25k, CFO unlimited); integrate with Google Workspace / Okta |
-| **P1** | **Email inbox ingestion** | Gmail / Outlook webhooks — invoices auto-extracted from attachments without manual upload |
-| **P2** | **ERP sync** | Push approved invoices directly to NetSuite, QuickBooks, or SAP via their REST APIs; eliminate double-entry |
-| **P2** | **Multi-currency normalisation** | Fixer.io / ECB exchange rates; store original currency + USD equivalent |
+### Approval logic (most important)
+1. An **unapproved vendor** can be auto-approved.
+2. An invoice quoting **another vendor's PO** can be auto-approved.
+3. **PO expiry is not checked.** Sample 01 is approved against a PO that expired on 2026-06-30.
+4. **Currency is not checked or converted.** A EUR amount is compared as if it were USD.
+5. **Zero and negative totals** can be auto-approved.
+6. **Line-item confidence is ignored** in routing.
+7. The 2% / $50 tolerance is not applied. `MIN_INVOICE_AMOUNT_USD`, `MAX_ROUNDING_ERROR_USD`, `MIN_FIELD_CONFIDENCE` and `MIN_OVERALL_CONFIDENCE` are unused.
+8. Percentage tolerances allow real money through on large lines (2% of $10,000 is $200).
+9. Tax rates are not validated.
 
----
+### Duplicate detection
+10. Invoice numbers are **case-sensitive**, and vendor names must match exactly apart from case. `inv-88412` is not matched to `INV-88412`.
+11. The file hash only catches byte-identical files.
+12. Rejected and pending runs count too, so a **corrected resubmission with the same number is rejected**.
+13. Nothing older than 90 days is checked.
 
-## License
+### Extraction
+14. A misread digit on a poor scan can fail the math and cause **rejection** rather than review.
+15. No retries. If either Gemini call fails, including the summary after a decision was reached, **the run is not saved**.
+16. No specific defence against prompt injection inside a PDF.
 
-MIT — built as a production portfolio demonstration of Hybrid AI + Deterministic engineering applied to real-world AP workflows.
+### Security and privacy
+17. **No authentication, authorisation or rate limiting.** Anyone with the URL can view runs, override decisions, reset data and use the API quota.
+18. Reviewer names are free text, so the history is not a tamper-proof audit trail.
+19. File type and size are checked only in the browser.
+
+### Storage and consistency
+20. On Vercel, `/tmp` is temporary and per instance. Runs and balances can disappear or differ between requests, so duplicate detection and PO tracking are **not reliable on the live demo**.
+21. No locking or transactions. Simultaneous uploads can overwrite each other or over-bill a PO.
+22. The API does not stop repeated approvals, which **bill the PO again** each time.
+23. Billed amounts are capped at the PO total, so any approved overage is not recorded.
+24. `CONFIRM_PO` does not validate the PO number; an unknown one approves the invoice without billing any PO.
+
+### Deployment and UI
+25. The UI allows 20 MB, but Vercel Functions limit request bodies to 4.5 MB by default.
+26. Uploads ending in `.PDF` (capitals) are refused.
+27. The "Gemini Live" header badge is static, not a health check.
+28. No multi-page or large-batch testing; one invoice per upload.
+
+## Roadmap
+None of these are implemented.
+
+1. Make vendor, PO ownership, expiry, currency and amount checks affect routing; add tests.
+2. Move to a transactional database with idempotent billing and reversals.
+3. Authentication, role-based approval limits, server-side upload validation.
+4. A labelled invoice set to measure extraction and routing accuracy.
+5. Email ingestion, ERP integration, multi-currency support.
